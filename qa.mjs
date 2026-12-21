@@ -43,3 +43,13 @@ console.log('Cobertura: sete verificações, inclui satélite abaixo das ortofot
 
 assert.match(page,/<details class="map-picker" id="map-picker">/);
 assert.equal([...page.matchAll(/id="(?:hybrid|streets|view-region)"/g)].length,3);
+
+const {ROAD_DATA}=await import('./dist/map.mjs');
+const rn=JSON.parse(readFileSync(new URL('./dist/'+ROAD_DATA.replace(/^\.\//,''),import.meta.url)));
+assert.equal(rn.type,'FeatureCollection');
+assert.equal(rn.features.length,4077);
+assert.ok(rn.features.every(f=>['LineString','MultiLineString'].includes(f.geometry?.type)));
+assert.match(page,/Rede rodoviária IP/);
+console.log('Rede IP: 4077 geometrias lineares no site, com controlo e crédito.');
+
+assert.doesNotMatch(page,/Abrir (?:Google Maps|Waze|Apple Maps)/);

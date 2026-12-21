@@ -37,3 +37,6 @@ O workflow manual **Native apps validation** compila as duas versões. Os fichei
 ### Cobertura de mapa
 
 O seletor no canto do mapa alterna Ruas OSM e Híbrido na Península Ibérica. O híbrido usa ortofotos DGT, IGN e DROTe/iRIG e o mosaico EOxCloudless 2016 onde não houver ortofoto (EOX IT Services GmbH, dados Copernicus Sentinel 2016 modificados, CC BY 4.0). Nos Açores, a imagem tem menor detalhe.
+
+A camada **Rede rodoviária IP** mostra 4 077 troços da Rede Rodoviária Nacional das Infraestruturas de Portugal (ficheiro de 15/04/2026, CC BY 4.0). Geometrias simplificadas para visualização, não para cálculo de rotas nem para representar o estado do trânsito.
+Na versão publicada, os locais podem ser marcados; o itinerário interno permanece em desenvolvimento.

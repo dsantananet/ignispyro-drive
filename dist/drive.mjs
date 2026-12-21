@@ -1,6 +1,6 @@
 import {suggestions} from './iberia.mjs';
-import {compact,navLinks} from './routes.mjs';
-import {makeMap} from './map.mjs';
+import {compact} from './routes.mjs';
+import {makeMap,mapPoint} from './map.mjs';
 let map = null;
 makeMap().then(value=>{map=value;if(value&&!document.getElementById('result').hidden)value.markers(document.getElementById('origin').value,document.getElementById('destination').value)}).catch(()=>{document.getElementById('map-status').textContent='Mapa temporariamente indisponível; o planeador continua disponível.'});
 const $=id=>document.getElementById(id);
@@ -10,9 +10,9 @@ const clear=()=>{res.hidden=true;dest.setCustomValidity('');gps.textContent=''};
 for(const el of [origin,dest])el.addEventListener('input',clear);
 document.querySelectorAll('[data-place]').forEach(x=>x.addEventListener('click',()=>{dest.value=x.dataset.place;clear();dest.focus()}));
 form.addEventListener('submit',e=>{e.preventDefault();try{
- const links=navLinks(origin.value,dest.value);
- $('destination-label').textContent=compact(dest.value);$('origin-label').textContent=origin.value.trim() ? 'Partida: '+compact(origin.value) : 'Partida: localização atual, se disponível.';
- for(const [id,url] of Object.entries(links))$(id).href=url;
+ if(!mapPoint(dest.value))throw Error('Escolhe uma localidade da lista ou escreve coordenadas.');
+ if(origin.value.trim()&&!mapPoint(origin.value))throw Error('Indica a partida por localidade ou coordenadas, ou deixa o campo vazio.');
+ $('destination-label').textContent=compact(dest.value);$('origin-label').textContent=origin.value.trim()?'Partida: '+compact(origin.value):'';
  res.hidden=false;map?.markers(origin.value,dest.value);res.scrollIntoView({block:'nearest'});
  }catch(err){dest.setCustomValidity(err.message);dest.reportValidity()}});
 $('loc').addEventListener('click',()=>{
