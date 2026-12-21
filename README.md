@@ -1,12 +1,27 @@
 # IGNISPYRO Drive
-Private preview of the mobile navigator under Mobilidade. It is not a real-time traffic viewer or independent turn-by-turn engine yet. Mobile GPS is only queried after the user asks; no requests are made to external mapping services until the user opens a navigation app. The map is explicitly an illustration, not route geometry. No SGIF/VOST, institutional records or provider tokens are bundled. Run `node qa.mjs`.
-  
-## Deploy without QNAP
-- Keep the GitHub source private initially. The `dist/` directory is portable static HTML/CSS/JS and can deploy with GitHub Pages or a Cloudflare static frontend. GitHub Pages does not run a backend.
-- For first-party routing, use a small Cloudflare Worker and a licensed TomTom Routing/Traffic project. Bind the key through a Worker secret; never place it in the frontend, Git, query logs or service-worker cache. Lock down production calls with an authenticated beta, restricted origins, platform rate limits and provider quotas. Do not mount the current NAS-only endpoints. Choose independent hosted sources with explicit reuse rights for any public incident overlay; keep restricted SGIF separate.
-- Keep provider route and provider traffic states distinct. Watch measured source freshness, separate approximate estimates from closures, show gray when unknown, and use the accepted green/yellow/orange/red/black legend when genuine traffic is present. Never represent a navigation primer as actual routing; subsequent in-app recalculation and voice require a separate implementation and field validation. The app launch currently delegates navigation to Google Maps, Waze or Apple Maps; it does not persist trips or report location.
-- Deployment recommendation: keep GitHub as source and connect Cloudflare Worker Builds for production HTTPS on `drive.ignispyro.pt` after confirming domain and licensed provider. No domain/DNS change caused by this version.
 
+O **IGNISPYRO Drive** é um planeador de viagens instalável no navegador. Mostra ruas OpenStreetMap e fotografia aérea da DGT em Portugal continental. O destino pode ser aberto no Waze, Google Maps ou Apple Maps, onde são calculados o itinerário e as instruções de condução. Esta versão ainda não calcula percursos internamente, não tem trânsito em direto e não requer conta.
 
-## Mapa e instalação
-O mapa usa MapLibre (licença incluída), dados OpenStreetMap/OpenMapTiles via OpenFreeMap e fotografia aérea RGB 2025 da Direção-Geral do Território (CC BY 4.0, sem alteração da imagem). O recorte cartográfico A23 de Infraestruturas de Portugal (CC BY 4.0, edição 15/04/2026) foi reprojectado para EPSG:4326 e filtrado na Beira Baixa; não é rota, tráfego, garantia de circulação ou orientação porta a porta. O ficheiro de estilo OpenFreeMap foi arquivado como dependência do mapa e o modo híbrido mantém as camadas de nomes e ruas acima do mosaico. O logótipo IGNISPYRO é a identidade da marca, não abrangida pelas licenças de dados cartográficos. Este projecto é a aplicação Web/PWA comum: no iPhone, Safari → Partilhar → Adicionar ao ecrã principal. Android: Chrome → ⋮ → Instalar aplicação. PC: endereço HTTPS no navegador; Chrome/Edge podem instalar a app. Não são binários Android, iOS ou Windows. A localização precisa não é armazenada; o serviço cartográfico recebe pedidos dos mosaicos da área mostrada. Não pré-carregar ou armazenar mosaicos para uso offline.
+**[Abrir o IGNISPYRO Drive](https://ignispyro-drive.dsantananet.chatgpt.site/)**
+
+## Instalação
+
+- **Android:** no Chrome, toca em ⋮ → **Instalar aplicação** ou **Adicionar ao ecrã principal**.
+- **iPhone:** no Safari, toca em **Partilhar → Adicionar ao ecrã principal** e ativa **Abrir como app web**, se a opção aparecer.
+- **PC:** abre o endereço no navegador. O Chrome e o Edge podem instalar a app a partir do menu.
+
+É a mesma aplicação web nos três sistemas, não um APK, um instalador Windows nem uma app da App Store. Se já estiver instalada, usa o mesmo ícone e endereço. O ícone do lançador pode demorar a atualizar.
+
+## Mapa e privacidade
+
+- O mapa usa OpenStreetMap/OpenMapTiles via OpenFreeMap e, no modo híbrido, ortofotos RGB 2025 da [Direção-Geral do Território (DGT)](https://www.dgterritorio.gov.pt/novo-catalogo-de-ortofotos-de-portugal-continental-no-centro-de-dados-da-dgt), CC BY 4.0, sem alteração da imagem. O modo compatível sem WebGL usa o mapa OSM em modo ruas e, em modo híbrido, a ortofoto com a A23 e os nomes das localidades-piloto.
+- A A23 de referência provém da [Rede Rodoviária Nacional das Infraestruturas de Portugal](https://dados.gov.pt/pt/datasets/rede-rodoviaria-nacional/), edição 15/04/2026, CC BY 4.0. O recorte foi reprojetado para EPSG:4326 e filtrado na Beira Baixa. Não é uma rota, um sinal de trânsito livre nem uma indicação de condução.
+- A aplicação marca no mapa os destinos de exemplo e coordenadas. Outros destinos escritos podem ser abertos numa app externa sem aparecerem marcados no mapa.
+- O IGNISPYRO Drive não guarda localizações precisas nem percursos. O navegador só pede GPS quando escolhes **Usar GPS**. Os fornecedores do mapa recebem pedidos de mosaicos da área visualizada; ao abrir outra app, a app escolhida recebe o destino e, quando aplicável, a partida. O Waze usa a posição atual.
+- As licenças de MapLibre e Leaflet estão incluídas em `dist/vendor/`. Os termos dos fornecedores de cartografia continuam a aplicar-se. O logótipo IGNISPYRO identifica a marca; não é abrangido pelas licenças dos dados cartográficos.
+
+## Desenvolvimento
+
+`dist/` é o frontend estático e não depende do QNAP. Executa `node qa.mjs` para verificar os destinos, as ligações e a configuração do mapa. O GitHub aloja o código público. O endereço acima é o da aplicação publicada; mantém-se como a ligação principal para preservar a instalação existente.
+
+Uma futura versão com itinerários e trânsito próprios precisará de um serviço autorizado fora do frontend, com a chave e os limites de utilização no servidor. Nenhuma chave de fornecedor, ocorrência restrita, dado institucional ou base SGIF/VOST faz parte deste repositório.
