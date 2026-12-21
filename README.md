@@ -1,0 +1,9 @@
+# IGNISPYRO Drive
+Private preview of the mobile navigator under Mobilidade. It is not a real-time traffic viewer or independent turn-by-turn engine yet. Mobile GPS is only queried after the user asks; no requests are made to external mapping services until the user opens a navigation app. The map is explicitly an illustration, not route geometry. No SGIF/VOST, institutional records or provider tokens are bundled. Run `node qa.mjs`.
+  
+## Deploy without QNAP
+- Keep the GitHub source private initially. The `dist/` directory is portable static HTML/CSS/JS and can deploy with GitHub Pages or a Cloudflare static frontend. GitHub Pages does not run a backend.
+- For first-party routing, use a small Cloudflare Worker and a licensed TomTom Routing/Traffic project. Bind the key through a Worker secret; never place it in the frontend, Git, query logs or service-worker cache. Lock down production calls with an authenticated beta, restricted origins, platform rate limits and provider quotas. Do not mount the current NAS-only endpoints. Choose independent hosted sources with explicit reuse rights for any public incident overlay; keep restricted SGIF separate.
+- Keep provider route and provider traffic states distinct. Watch measured source freshness, separate approximate estimates from closures, show gray when unknown, and use the accepted green/yellow/orange/red/black legend when genuine traffic is present. Never represent a navigation primer as actual routing; subsequent in-app recalculation and voice require a separate implementation and field validation. The app launch currently delegates navigation to Google Maps, Waze or Apple Maps; it does not persist trips or report location.
+- Deployment recommendation: keep GitHub as source and connect Cloudflare Worker Builds for production HTTPS on `drive.ignispyro.pt` after confirming domain and licensed provider. No domain/DNS change caused by this version.
+
