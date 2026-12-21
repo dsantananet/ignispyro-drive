@@ -1,13 +1,17 @@
+import groovy.json.JsonOutput
 plugins { id 'com.android.application' }
+def routeBase = providers.gradleProperty('driveRoutingBase').orElse('').get()
 android {
+    buildFeatures { buildConfig true }
     namespace 'pt.ignispyro.drive'
     compileSdk 35
     defaultConfig {
         applicationId 'pt.ignispyro.drive'
         minSdk 23
         targetSdk 34
-        versionCode 1
-        versionName '0.1.0'
+        buildConfigField 'String', 'ROUTING_BASE', JsonOutput.toJson(routeBase)
+        versionCode 2
+        versionName '0.2.0'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

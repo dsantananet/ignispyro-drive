@@ -1,20 +1,16 @@
 import {suggestions} from './iberia.mjs';
-import {compact,navLinks} from './routes.mjs';
-import {makeMap} from './map.mjs';
+import {makeMap,mapPoint} from './map.mjs';
+import {createRoutingUI} from './routing-ui.mjs';
 let map = null;
-makeMap().then(value=>{map=value;if(value&&!document.getElementById('result').hidden)value.markers(document.getElementById('origin').value,document.getElementById('destination').value)}).catch(()=>{document.getElementById('map-status').textContent='Mapa temporariamente indisponível; o planeador continua disponível.'});
 const $=id=>document.getElementById(id);
-const form=$('route'),origin=$('origin'),dest=$('destination'),gps=$('gps-status'),res=$('result');
+const form=$('route'),origin=$('origin'),dest=$('destination'),gps=$('gps-status');
+const guide=createRoutingUI({getMap:()=>map,mapPoint,origin,destination:dest});
+makeMap().then(value=>{map=value;guide.refreshMap()}).catch(()=>{$('map-status').textContent='Mapa temporariamente indisponível.'});
 const options=suggestions().map(value=>{const el=document.createElement('option');el.value=value;return el});$('iberia-places').replaceChildren(...options);
-const clear=()=>{res.hidden=true;dest.setCustomValidity('');gps.textContent=''};
+const clear=()=>{guide.reset();dest.setCustomValidity('');gps.textContent=''};
 for(const el of [origin,dest])el.addEventListener('input',clear);
 document.querySelectorAll('[data-place]').forEach(x=>x.addEventListener('click',()=>{dest.value=x.dataset.place;clear();dest.focus()}));
-form.addEventListener('submit',e=>{e.preventDefault();try{
- const links=navLinks(origin.value,dest.value);
- $('destination-label').textContent=compact(dest.value);$('origin-label').textContent=origin.value.trim() ? 'Partida: '+compact(origin.value) : 'Partida: localização atual, se disponível.';
- for(const [id,url] of Object.entries(links))$(id).href=url;
- res.hidden=false;map?.markers(origin.value,dest.value);res.scrollIntoView({block:'nearest'});
- }catch(err){dest.setCustomValidity(err.message);dest.reportValidity()}});
+form.addEventListener('submit',e=>{e.preventDefault();map?.markers(origin.value,dest.value);void guide.calculate()});
 $('loc').addEventListener('click',()=>{
  if(!navigator.geolocation){gps.textContent='GPS indisponível neste navegador. Podes escrever a partida.';return;}
  const button=$('loc');button.disabled=true;gps.textContent='A obter a localização…';

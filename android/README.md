@@ -1,8 +1,7 @@
-# IGNISPYRO Drive Android
-Aplicação Android nativa (Java, MapLibre Android SDK), sem WebView. Portugal continental e Espanha peninsular; mapa de estradas OpenFreeMap/OpenStreetMap e opção híbrida com ortofotos DGT/IGN. A app abre um destino no Waze ou Google Maps; não calcula itinerários, não tem trânsito em tempo real e não solicita localização.
+# IGNISPYRO Drive Android · navegação nativa
 
-## Compilar
-Abrir esta pasta no Android Studio com Android SDK Platform 35, JDK 17 e Gradle 8.9 (ou usar essa instalação do Gradle e executar `gradle :app:assembleDebug`). Gradle resolve as dependências no Google Maven e no Maven Central. O APK de desenvolvimento fica em `app/build/outputs/apk/debug/app-debug.apk`. Não reutilizar esta assinatura de desenvolvimento para distribuição pública.
+MapLibre em Java, sem WebView, itinerários internos por OSRM. Toca na partida e no destino para obter traçado, distância, duração estimada e instruções em português. Não é navegação passo a passo por GPS, não lê trânsito em tempo real e não envia a posição por localização do dispositivo. O servidor recebe os dois pontos selecionados para calcular o itinerário.
 
-## Teste no OPPO
-Num PC que já tenha o Android SDK Platform Tools e com autorização de depuração USB no telefone, validar `adb devices`, instalar o APK de desenvolvimento com `adb install -r app/build/outputs/apk/debug/app-debug.apk` e abrir “IGNISPYRO Drive”. Confirmar carregamento, alternância Portugal/Espanha e Estradas/Híbrido; testar um destino com acentos no Waze/Maps. Não desinstalar uma app existente se o Android indicar incompatibilidade de assinatura.
+Compilar com Android SDK 35, JDK 17 e Gradle 8.9: `gradle :app:assembleDebug -PdriveRoutingBase=https://SERVIDOR-APROVADO`. O valor acima é um exemplo de configuração, não um servidor funcional. Sem um endpoint HTTPS configurado, o cliente não envia pedidos e não apresenta rotas fictícias. O servidor deve implementar OSRM Route API e disponibilizar rede de Portugal/Espanha. O mapa DGT usa o host operacional `geo.dgterritorio.gov.pt`; Espanha mantém o IGN. Não distribuído nem instalado.
+
+O fundo regional do modo híbrido é Sentinel-2 cloudless 2016/2017 de EOX (CC BY 4.0), sob as ortofotos nacionais, sem guardar mosaicos offline.

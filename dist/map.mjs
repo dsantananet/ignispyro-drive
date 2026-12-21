@@ -36,6 +36,7 @@ async function makeVectorMap(){
  function fitRegion(){map.fitBounds(regions[region.value]||regions.iberia,{padding:24,duration:0});}
  region.addEventListener('change',()=>{fitRegion();closePicker();});map.once('load',fitRegion);
  let pins=[],mode='streets',healthy=false;let failedImagery=false;
+ let routePoints=null,navMarker=null;
  const buttons=['streets','hybrid'].map(id=>document.getElementById(id));
  function styleState(){const c=document.getElementById('show-a23');if(map.getLayer(A23))map.setLayoutProperty(A23,'visibility',c.checked?'visible':'none');}
  function insert(){
@@ -43,7 +44,7 @@ async function makeVectorMap(){
    map.addSource('ip23',{type:'geojson',data:'./data/a23-ip.geojson',attribution:'Infraestruturas de Portugal, Rede Rodoviária Nacional · CC BY 4.0'});
    map.addLayer({id:A23,type:'line',source:'ip23',minzoom:7,paint:{'line-color':'#5ce9e7','line-width':3.5,'line-opacity':0.92}});
   }
-  styleState();
+  styleState();syncRoute();
  }
  map.on('style.load',insert);
  map.on('idle',()=>{if(!healthy){healthy=true;status.textContent='Seleciona os locais para os veres no mapa. A linha azul é a A23 de referência.'}});
@@ -58,7 +59,27 @@ async function makeVectorMap(){
   else if(data.length===1){map.easeTo({center:data[0][0],zoom:11,duration:0});}
   if(!failedImagery)status.textContent=data.length?'Locais marcados. O itinerário é calculado na app de navegação escolhida.':'Este destino ainda não tem uma posição no mapa. Experimenta coordenadas ou abre a app de navegação.';
  }
- return {markers};
+ function syncRoute(){
+  const data={type:'FeatureCollection',features:routePoints?[{type:'Feature',geometry:{type:'LineString',coordinates:routePoints},properties:{}}]:[]};
+  const source=map.getSource('drive-route');
+  if(source){source.setData(data);return;}
+  map.addSource('drive-route',{type:'geojson',data});
+  const layout={'line-cap':'round','line-join':'round'};
+  map.addLayer({id:'drive-route-casing',type:'line',source:'drive-route',layout,paint:{'line-color':'#143341','line-width':9}});
+  map.addLayer({id:'drive-route-line',type:'line',source:'drive-route',layout,paint:{'line-color':'#45efa5','line-width':5}});
+ }
+ function setRoute(points){
+  routePoints=points?.length>1?points:null;
+  if(map.isStyleLoaded())syncRoute();
+  if(routePoints){const b=new L.LngLatBounds();for(const point of routePoints)b.extend(point);map.fitBounds(b,{padding:48,maxZoom:15,duration:0});}
+ }
+ function setNavPosition(point){
+  if(!point){navMarker?.remove();navMarker=null;return;}
+  if(navMarker){navMarker.setLngLat(point);return;}
+  const element=document.createElement('span');element.className='nav-gps';
+  navMarker=new L.Marker({element}).setLngLat(point).addTo(map);
+ }
+ return {markers,setRoute,setNavPosition};
 }
 
 export async function makeMap(){
@@ -105,5 +126,16 @@ async function makeFallback(){
   else if(data.length===1)map.setView([data[0][0][1],data[0][0][0]],11);
   status.textContent=data.length?'Locais marcados. O itinerário é calculado na app de navegação escolhida.':'Este destino ainda não tem uma posição no mapa. Experimenta coordenadas ou abre a app de navegação.';
  }
- return {markers};
+ let routeOverlay=null,navPosition=null;
+ function setRoute(points){
+  if(routeOverlay){routeOverlay.remove();routeOverlay=null;}
+  if(points?.length>1){routeOverlay=L.polyline(points.map(([lng,lat])=>[lat,lng]),{color:'#29cf92',weight:6}).addTo(map);map.fitBounds(routeOverlay.getBounds(),{padding:[40,40],maxZoom:15});}
+ }
+ function setNavPosition(point){
+  if(!point){navPosition?.remove();navPosition=null;return;}
+  const ll=[point[1],point[0]];
+  if(navPosition)navPosition.setLatLng(ll);
+  else navPosition=L.circleMarker(ll,{radius:8,color:'white',weight:2,fillColor:'#1669df',fillOpacity:1}).addTo(map);
+ }
+ return {markers,setRoute,setNavPosition};
 }
