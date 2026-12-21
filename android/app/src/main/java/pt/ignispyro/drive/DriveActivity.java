@@ -295,7 +295,7 @@ public final class DriveActivity extends Activity {
         if (source == null) {
             style.addSource(new GeoJsonSource(id,feature));
             style.addLayer(new LineLayer(id,id).withProperties(lineColor("#155DDC"),
-                lineWidth(6f),lineCap("round"),lineJoin("round")));
+                lineWidth(6f),lineCap(org.maplibre.android.style.layers.Property.LINE_CAP_ROUND),lineJoin(org.maplibre.android.style.layers.Property.LINE_JOIN_ROUND)));
         } else {
             source.setGeoJson(feature);
         }
