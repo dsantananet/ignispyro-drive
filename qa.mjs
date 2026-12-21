@@ -12,6 +12,18 @@ assert.equal(new URL(navLinks('', 'Fundão').google).searchParams.has('origin'),
 assert.throws(()=>navLinks('', ' '),TypeError);assert.throws(()=>navLinks('', '91,-7'),RangeError);
 assert.equal(new URL(navLinks('', 'x&key=a#<script>').google).origin,'https://www.google.com');
 const page=readFileSync(new URL('./dist/index.html',import.meta.url),'utf8');
-assert.match(page,/Sem feed em direto/);assert.match(page,/Ilustração/);assert.doesNotMatch(page,/<script[^>]+https?:/);
+assert.match(page,/Sem feed em direto/);assert.match(page,/Mapa de navegação/);assert.doesNotMatch(page,/<script[^>]+https?:/);
 const m=JSON.parse(readFileSync(new URL('./dist/manifest.webmanifest',import.meta.url),'utf8'));assert.equal(m.display,'standalone');assert.equal(m.scope,'./');
 console.log('17/17: destinos, URLs, parâmetros, ficheiros e rótulos.')
+const {mapPoint,hybridStyle}=await import('./dist/map.mjs');
+assert.deepEqual(mapPoint('Fundão'),[-7.5014,40.1392]);
+assert.deepEqual(mapPoint('39.82,-7.49'),[-7.49,39.82]);
+assert.equal(mapPoint('Rua desconhecida'),null);
+const orig=JSON.parse(readFileSync(new URL('./dist/data/osm-liberty.json',import.meta.url),'utf8'));
+const hs=hybridStyle(orig);
+assert.equal(hs.sources.dgt2025.type,'raster');
+assert.match(hs.sources.dgt2025.tiles[0],/LAYERS=Ortos2025-RGB/);
+assert.ok(hs.layers.some(x=>x.type==='symbol'&&x['source-layer']==='place'));
+assert.ok(hs.layers.some(x=>x.type==='line'&&x['source-layer']==='transportation'));
+assert.deepEqual(m.icons.map(i=>i.sizes),['192x192','512x512']);
+console.log('Mapa: 8/8 (coordenadas, camadas, legenda e ícones).');

@@ -1,4 +1,7 @@
 import {compact,navLinks} from './routes.mjs';
+import {makeMap} from './map.mjs';
+let map = null;
+makeMap().then(value=>{map=value;if(value&&!document.getElementById('result').hidden)value.markers(document.getElementById('origin').value,document.getElementById('destination').value)}).catch(()=>{document.getElementById('map-status').textContent='Mapa temporariamente indisponível; o planeador continua disponível.'});
 const $=id=>document.getElementById(id);
 const form=$('route'),origin=$('origin'),dest=$('destination'),gps=$('gps-status'),res=$('result');
 const clear=()=>{res.hidden=true;dest.setCustomValidity('');gps.textContent=''};
@@ -8,7 +11,7 @@ form.addEventListener('submit',e=>{e.preventDefault();try{
  const links=navLinks(origin.value,dest.value);
  $('destination-label').textContent=compact(dest.value);$('origin-label').textContent=origin.value.trim() ? 'Partida: '+compact(origin.value) : 'Partida: localização atual, se disponível.';
  for(const [id,url] of Object.entries(links))$(id).href=url;
- res.hidden=false;res.scrollIntoView({block:'nearest'});
+ res.hidden=false;map?.markers(origin.value,dest.value);res.scrollIntoView({block:'nearest'});
  }catch(err){dest.setCustomValidity(err.message);dest.reportValidity()}});
 $('loc').addEventListener('click',()=>{
  if(!navigator.geolocation){gps.textContent='GPS indisponível neste navegador. Podes escrever a partida.';return;}
