@@ -1,24 +1,27 @@
 import {localPoint,regions} from './iberia.mjs';
 export const BASE_PATH='./data/osm-liberty.json';
-export const WMS='https://cartografia.dgterritorio.gov.pt/wms/ortos2025?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=Ortos2025-RGB&STYLES=&SRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/jpeg';
+export const WMS='https://geo.dgterritorio.gov.pt/wms/ortos2025?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=Ortos2025-RGB&STYLES=&SRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/jpeg';
 const A23='a23-reference';
+function closePicker(){const menu=document.getElementById('map-picker');if(menu)menu.open=false;}
 export const mapPoint=localPoint;
+export const SENTINEL_TILES='https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg';
+const satellite={type:'raster',tileSize:256,tiles:[SENTINEL_TILES],maxzoom:14,attribution:'EOxCloudless · EOX IT Services GmbH (dados Copernicus Sentinel 2016 modificados), CC BY 4.0'};
 const hybridSources={
- dgt:{base:'https://cartografia.dgterritorio.gov.pt/wms/ortos2025',layer:'Ortos2025-RGB',bounds:[-9.60,36.89,-6.14,42.23],attribution:'DGT, Ortofotos 2025 · CC BY 4.0',zoom:20},
+ dgt:{base:'https://geo.dgterritorio.gov.pt/wms/ortos2025',layer:'Ortos2025-RGB',bounds:[-9.60,36.89,-6.14,42.23],attribution:'DGT, Ortofotos 2025 · CC BY 4.0',zoom:20},
  pnoa:{base:'https://www.ign.es/wms-inspire/pnoa-ma',layer:'OI.OrthoimageCoverage',bounds:[-18.25,27.5,4.6,44.1],attribution:'© Instituto Geográfico Nacional (Espanha), PNOA · CC BY 4.0',zoom:19},
  madeira:{base:'https://irig-sig.madeira.gov.pt/ows/pg/qwc_config/DIR_orto_mosaico',layer:'Ortos',bounds:[-17.35,32.35,-16.15,33.2],attribution:'DROTe / iRIG Madeira, Ortofotomapas RAM 2023',zoom:19}
 };
-export const imageryIds=Object.keys(hybridSources);
+export const imageryIds=['sentinel',...Object.keys(hybridSources)];
 function configuredLayers(){
  return Object.fromEntries(Object.entries(hybridSources).map(([id,c])=>[id,{type:'raster',tileSize:256,tiles:[c.base+'?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS='+c.layer+'&STYLES=&CRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/png&TRANSPARENT=TRUE'],bounds:c.bounds,maxzoom:c.zoom,attribution:c.attribution}]));
 }
-const mapCaption='Híbrido: DGT (Portugal continental), PNOA (Espanha), Madeira 2023. Açores: mapa de ruas.';
+const mapCaption='Híbrido: ortofotos em Portugal continental, Espanha e Madeira; Sentinel-2 nos Açores e onde não houver ortofoto.';
 export function hybridStyle(base){
  const isOverlay=x=>['transportation','transportation_name','place','water_name'].includes(x['source-layer']);
  const overlays=base.layers.filter(isOverlay)
    .map(x=>x.type==='symbol'&&x.layout?.['text-field']?{...x,paint:{...x.paint,'text-color':'#ffffff','text-halo-color':'#102938','text-halo-width':1.4}}:x);
- return {...base,sources:{...base.sources,...configuredLayers()},
- layers:[...base.layers.filter(x=>!isOverlay(x)),...['pnoa','dgt','madeira'].map(id=>({id:'photo-'+id,type:'raster',source:id,paint:{'raster-fade-duration':0}})),...overlays]};
+ return {...base,sources:{...base.sources,sentinel:satellite,...configuredLayers()},
+ layers:[...base.layers.filter(x=>!isOverlay(x)),...imageryIds.map(id=>({id:'photo-'+id,type:'raster',source:id,paint:{'raster-fade-duration':0}})),...overlays]};
 }
 async function makeVectorMap(){
  const L=globalThis.maplibregl, el=document.getElementById('drive-map'), status=document.getElementById('map-status');
@@ -31,7 +34,7 @@ async function makeVectorMap(){
  map.addControl(new L.NavigationControl({showCompass:false}),'top-right');
  const region=document.getElementById('view-region');
  function fitRegion(){map.fitBounds(regions[region.value]||regions.iberia,{padding:24,duration:0});}
- region.addEventListener('change',fitRegion);map.once('load',fitRegion);
+ region.addEventListener('change',()=>{fitRegion();closePicker();});map.once('load',fitRegion);
  let pins=[],mode='streets',healthy=false;let failedImagery=false;
  const buttons=['streets','hybrid'].map(id=>document.getElementById(id));
  function styleState(){const c=document.getElementById('show-a23');if(map.getLayer(A23))map.setLayoutProperty(A23,'visibility',c.checked?'visible':'none');}
@@ -44,8 +47,8 @@ async function makeVectorMap(){
  }
  map.on('style.load',insert);
  map.on('idle',()=>{if(!healthy){healthy=true;status.textContent='Seleciona os locais para os veres no mapa. A linha azul é a A23 de referência.'}});
- map.on('error',e=>{if(mode==='hybrid'&&(imageryIds.includes(e.sourceId)||String(e.error?.message).includes('cartografia.dgterritorio'))){failedImagery=true;status.textContent='Foto aérea indisponível nesta área. Podes voltar ao mapa de ruas.'}});
- buttons.forEach(button=>button.addEventListener('click',()=>{if(mode===button.id)return;mode=button.id;failedImagery=false;for(const b of buttons)b.setAttribute('aria-pressed',String(b.id===mode));map.setStyle(mode==='hybrid'?hybrid:base,{diff:false});status.textContent=mode==='hybrid'?mapCaption:'Ruas e nomes OpenStreetMap.'}));
+ map.on('error',e=>{if(mode==='hybrid'&&e.sourceId==='sentinel'){failedImagery=true;status.textContent='Alguns mosaicos de satélite não carregaram. As ruas continuam disponíveis.'}});
+ buttons.forEach(button=>button.addEventListener('click',()=>{closePicker();if(mode===button.id)return;mode=button.id;failedImagery=false;for(const b of buttons)b.setAttribute('aria-pressed',String(b.id===mode));map.setStyle(mode==='hybrid'?hybrid:base,{diff:false});status.textContent=mode==='hybrid'?mapCaption:'Ruas e nomes OpenStreetMap.'}));
  document.getElementById('show-a23').addEventListener('change',styleState);
  function markers(origin,dest){
   for(const p of pins)p.remove();pins=[];
@@ -66,12 +69,15 @@ export async function makeMap(){
 async function makeFallback(){
  const L=globalThis.L, el=document.getElementById('drive-map'), status=document.getElementById('map-status');
  if(!L)throw Error('Mapa compatível indisponível');
- el.replaceChildren();
- const map=L.map(el,{scrollWheelZoom:false});
+ el.replaceChildren();el.classList.remove('maplibregl-map');
+ const map=L.map(el,{scrollWheelZoom:false,zoomControl:false});
+ L.control.zoom({position:'topright'}).addTo(map);
  const region=document.getElementById('view-region');const fitRegion=()=>map.fitBounds((regions[region.value]||regions.iberia).map(([lon,lat])=>[lat,lon]),{padding:[10,10]});
- fitRegion();region.addEventListener('change',fitRegion);
+ fitRegion();region.addEventListener('change',()=>{fitRegion();closePicker();});
  const streets=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',maxZoom:19,keepBuffer:1}).addTo(map);
+ map.createPane('satellite'); map.getPane('satellite').style.zIndex=235;
  map.createPane('aerial'); map.getPane('aerial').style.zIndex=250;
+ const lower=L.tileLayer(SENTINEL_TILES,{attribution:satellite.attribution,maxNativeZoom:satellite.maxzoom,maxZoom:20,keepBuffer:1,pane:'satellite'});
  const orthos=Object.entries(hybridSources).map(([id,c])=>L.tileLayer.wms(c.base,{layers:c.layer,format:'image/png',transparent:true,version:'1.3.0',attribution:c.attribution,bounds:[[c.bounds[1],c.bounds[0]],[c.bounds[3],c.bounds[2]]],maxNativeZoom:c.zoom,maxZoom:20,keepBuffer:1,pane:'aerial'}));
  const road=L.geoJSON(await fetch('./data/a23-ip.geojson').then(r=>r.json()),{style:{color:'#42d9d4',weight:4,opacity:.93}}).addTo(map);
  const labelIcons=L.layerGroup(['Castelo Branco, Portugal','Fundão, Portugal','Covilhã, Portugal','Lisboa, Portugal','Porto, Portugal','Madrid, Espanha','Badajoz, Espanha','Sevilla, Espanha','Barcelona, Espanha','Funchal, Portugal','Ponta Delgada, Portugal','Las Palmas de Gran Canaria, Espanha'].flatMap(label=>{
@@ -85,9 +91,9 @@ async function makeFallback(){
  function syncRoad(){const on=document.getElementById('show-a23').checked;if(on&&!map.hasLayer(road))road.addTo(map);if(!on&&map.hasLayer(road))map.removeLayer(road);}
  document.getElementById('show-a23').addEventListener('change',syncRoad);
  for(const id of ['streets','hybrid'])document.getElementById(id).addEventListener('click',()=>{
-  if(mode===id)return;mode=id;hasTiles=false;
+  closePicker();if(mode===id)return;mode=id;hasTiles=false;
   for(const key of ['streets','hybrid'])document.getElementById(key).setAttribute('aria-pressed',String(key===mode));
-  if(mode==='hybrid'){for(const orto of orthos)orto.addTo(map);labelIcons.addTo(map);status.textContent=mapCaption;}else{for(const orto of orthos)map.removeLayer(orto);map.removeLayer(labelIcons);status.textContent='Mapa de ruas OpenStreetMap.';}
+  if(mode==='hybrid'){lower.addTo(map);for(const orto of orthos)orto.addTo(map);labelIcons.addTo(map);status.textContent=mapCaption;}else{map.removeLayer(lower);for(const orto of orthos)map.removeLayer(orto);map.removeLayer(labelIcons);status.textContent='Mapa de ruas OpenStreetMap.';}
   syncRoad();
  });
  status.textContent='Mapa de ruas · modo compatível.';

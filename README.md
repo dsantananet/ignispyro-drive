@@ -33,3 +33,7 @@ Uma futura versão com itinerários e trânsito próprios precisará de um servi
 - [iOS](ios/README.md): aplicação independente em SwiftUI e MapKit, sem WebView. A compilação de simulador não instala a app no iPhone; é necessária assinatura Apple para o aparelho ou TestFlight.
 
 O workflow manual **Native apps validation** compila as duas versões. Os ficheiros na pasta `dist/` continuam a servir apenas a versão web.
+
+### Cobertura de mapa
+
+O seletor no canto do mapa alterna Ruas OSM e Híbrido na Península Ibérica. O híbrido usa ortofotos DGT, IGN e DROTe/iRIG e o mosaico EOxCloudless 2016 onde não houver ortofoto (EOX IT Services GmbH, dados Copernicus Sentinel 2016 modificados, CC BY 4.0). Nos Açores, a imagem tem menor detalhe.

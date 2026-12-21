@@ -33,3 +33,13 @@ assert.ok(Math.abs(mapPoint('Funchal, Portugal')[0]+16.9)<.2);
 assert.ok(mapPoint('Ponta Delgada, Portugal'));
 assert.ok(hs.sources.pnoa && hs.sources.madeira);
 console.log('Ibéria: 4/4 (Madrid, Madeira, Açores e mosaicos oficiais).');
+
+assert.match(hs.sources.dgt.tiles[0],/^https:\/\/geo\.dgterritorio\.gov\.pt\//);
+assert.match(hs.sources.sentinel.tiles[0],/s2cloudless_3857\/default\/g\/\{z\}\/\{y\}\/\{x\}/);
+for(const id of ['pnoa','dgt','madeira'])assert.ok(hs.layers.findIndex(x=>x.id==='photo-sentinel')<hs.layers.findIndex(x=>x.id==='photo-'+id));
+assert.ok(hs.layers.findIndex(x=>x.id==='photo-dgt')<hs.layers.findLastIndex(x=>x['source-layer']==='transportation'));
+assert.deepEqual(orig,JSON.parse(readFileSync(new URL('./dist/data/osm-liberty.json',import.meta.url))));
+console.log('Cobertura: sete verificações, inclui satélite abaixo das ortofotos e vias por cima.');
+
+assert.match(page,/<details class="map-picker" id="map-picker">/);
+assert.equal([...page.matchAll(/id="(?:hybrid|streets|view-region)"/g)].length,3);
