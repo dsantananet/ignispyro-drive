@@ -1,0 +1,24 @@
+name: Validate cloud-only IGNISPYRO Drive worker
+on:
+  push:
+    paths:
+      - "server/cloud/**"
+      - ".github/workflows/cloud-data-ci.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node server/cloud/qa.mjs
+      - run: tar -C server/cloud -czf drive-cloud-worker.tar.gz worker.mjs route-adapter.mjs tomtom-traffic.mjs traffic-map.mjs wrangler.toml README.md qa.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drive-cloud-worker
+          path: drive-cloud-worker.tar.gz
+          retention-days: 7

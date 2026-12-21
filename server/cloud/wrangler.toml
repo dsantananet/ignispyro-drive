@@ -1,0 +1,27 @@
+name = "ignispyro-drive-hosted"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "drive.ignispyro.pt", custom_domain = true }]
+
+[vars]
+PUBLIC_ORIGIN = "https://drive.ignispyro.pt"
+
+[assets]
+directory = "../../dist"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[[durable_objects.bindings]]
+name = "DRIVE_QUOTA"
+class_name = "DriveQuota"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DriveQuota"]
+
+[[ratelimits]]
+name = "DRIVE_CLIENT_RATE"
+namespace_id = "2026122101"
+simple = { limit = 60, period = 60 }
