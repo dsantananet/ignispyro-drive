@@ -15,14 +15,16 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 final class RouteService {
-    static final class NoRoute extends IOException {}
+    static final class NoRoute extends IOException { private static final long serialVersionUID=1L; }
     static final class Result {
         final String geometry;
         final double distance,duration;
         final List<String> steps;
-        Result(String g,double distance,double duration,List<String> steps) {
+        final List<Progress.Point> path, maneuvers;
+        Result(String g,double distance,double duration,List<String> steps,List<Progress.Point> path,List<Progress.Point> maneuvers) {
             geometry=g; this.distance=distance; this.duration=duration;
             this.steps=Collections.unmodifiableList(steps);
+            this.path=Collections.unmodifiableList(path); this.maneuvers=Collections.unmodifiableList(maneuvers);
         }
     }
     static boolean isValidBase(String base) {
@@ -66,21 +68,28 @@ final class RouteService {
         JSONObject geometry=route.getJSONObject("geometry");
         JSONArray coords=geometry.getJSONArray("coordinates");
         if(!"LineString".equals(geometry.optString("type"))||coords.length()<2) throw new IOException("Invalid geometry");
+        List<Progress.Point> path=new ArrayList<>();
         for(int i=0;i<coords.length();i++) {
             JSONArray coord=coords.getJSONArray(i);
             double lon=coord.getDouble(0),lat=coord.getDouble(1);
             if(!(lon>=-180&&lon<=180&&lat>=-90&&lat<=90)) throw new IOException("Invalid coordinate");
+            path.add(new Progress.Point(lon,lat));
         }
         double distance=route.getDouble("distance"), duration=route.getDouble("duration");
         if(!Double.isFinite(distance)||!Double.isFinite(duration)||distance<0||duration<0)
             throw new IOException("Invalid totals");
         List<String> steps=new ArrayList<>();
+        List<Progress.Point> maneuvers=new ArrayList<>();
         JSONArray legs=route.getJSONArray("legs");
         for(int i=0;i<legs.length();i++) {
             JSONArray entries=legs.getJSONObject(i).getJSONArray("steps");
             for(int j=0;j<entries.length();j++) {
                 JSONObject entry=entries.getJSONObject(j);
                 JSONObject maneuver=entry.getJSONObject("maneuver");
+                JSONArray location=maneuver.optJSONArray("location");
+                double lon=location==null?Double.NaN:location.optDouble(0,Double.NaN);
+                double lat=location==null?Double.NaN:location.optDouble(1,Double.NaN);
+                maneuvers.add(new Progress.Point(lon,lat));
                 String type=maneuver.optString("type"), mod=maneuver.optString("modifier");
                 String name=entry.optString("name").trim(), ref=entry.optString("ref").trim();
                 String street=name.isEmpty()?ref:name;
@@ -90,7 +99,7 @@ final class RouteService {
                     entry.optDouble("distance",0)>0?" · "+Math.round(entry.optDouble("distance"))+" m":""));
             }
         }
-        return new Result(geometry.toString(),distance,duration,steps);
+        return new Result(geometry.toString(),distance,duration,steps,path,maneuvers);
     }
     private static String label(String type,String direction,int exit) {
         switch(type) {

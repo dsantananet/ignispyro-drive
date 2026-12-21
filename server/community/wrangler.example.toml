@@ -1,0 +1,21 @@
+# Inert example only. Create the actual Cloudflare resources before staging and review the README.
+name = "ignispyro-drive-community-prototype"
+main = "src/worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = false
+preview_urls = false
+
+[vars]
+COMMUNITY_ENABLED = "off"
+COMMUNITY_ORIGIN = "https://replace-with-approved-app-host.example"
+REPORT_AUD = ""
+MODERATOR_AUD = ""
+
+[[d1_databases]]
+binding = "DB"
+database_name = "replace-with-d1-database"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[triggers]
+crons = ["17 * * * *"]

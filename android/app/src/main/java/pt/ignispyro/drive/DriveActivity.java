@@ -1,6 +1,16 @@
 package pt.ignispyro.drive;
 
 import android.app.Activity;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.os.SystemClock;
+import android.os.Handler;
+import android.os.Looper;
+import org.maplibre.android.style.layers.CircleLayer;
+import org.maplibre.geojson.Point;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -39,7 +49,27 @@ public final class DriveActivity extends Activity {
     private MapView mapView;
     private MapLibreMap map;
     private final ExecutorService routes = Executors.newSingleThreadExecutor();
-    private Button routeButton;
+    private Button routeButton, followButton;
+    private static final int GPS_PERMISSION=482;
+    private boolean foreground, tracking;
+    private Progress gpsProgress;
+    private Progress.Point fix;
+    private LocationManager gps;
+    private final Handler gpsUi=new Handler(Looper.getMainLooper());
+    private final Runnable gpsTimeout=()->{
+        if(!tracking||!foreground)return;
+        fix=null;
+        if(map!=null)map.getStyle(this::drawPosition);
+        this.routingStatus.setText("Sem atualização GPS recente. Instruções em pausa.");
+    };
+    private final LocationListener listener=new LocationListener() {
+        @Override public void onLocationChanged(Location location) { onFix(location); }
+        @Override public void onProviderEnabled(String provider) {}
+        @Override public void onProviderDisabled(String provider) {
+            if(tracking) stopFollowing("GPS indisponível. Ativa a localização e volta a tocar em Seguir rota.");
+        }
+        @Override public void onStatusChanged(String provider,int status,Bundle extras) {}
+    };
     private Button stepsButton;
     private TextView routingStatus;
     private RouteService.Result currentRoute;
@@ -111,6 +141,8 @@ public final class DriveActivity extends Activity {
         routeButton.setEnabled(false);
         stepsButton = button(routing,"Instruções", this::showSteps);
         stepsButton.setEnabled(false);
+        followButton=button(routing,"Seguir rota",this::toggleFollowing);
+        followButton.setEnabled(false);
         button(routing,"Limpar", this::clearRoute);
         root.addView(routing);
         setContentView(root);
@@ -125,7 +157,7 @@ public final class DriveActivity extends Activity {
             routeButton.setEnabled(RouteService.isValidBase(BuildConfig.ROUTING_BASE));
             map.addOnMapClickListener(this::mapClick);
             if (saved == null) center(40.0,-5.0,5.0);
-            map.setStyle(new Style.Builder().fromUri(STREET_STYLE), style -> { addOrthophotos(style); drawRoute(style); });
+            map.setStyle(new Style.Builder().fromUri(STREET_STYLE), style -> { addOrthophotos(style); drawRoute(style); drawPosition(style); });
         });
     }
     private int dp(float px) { return Math.round(px * getResources().getDisplayMetrics().density); }
@@ -153,10 +185,10 @@ public final class DriveActivity extends Activity {
         }
         TileSet fallback = new TileSet("2.2.0",
             "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg");
-        fallback.setAttribution("Sentinel-2 cloudless - <a href='https://s2maps.eu/'>s2maps.eu</a> by <a href='https://eox.at/'>EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2016 &amp; 2017), CC BY 4.0");
+        fallback.setAttribution("Sentinel-2 cloudless - <a href='https://s2maps.eu/'>s2maps.eu</a> by <a href='https://eox.at/'>EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2016), CC BY 4.0");
         fallback.setMinZoom(0f); fallback.setMaxZoom(13f);
         style.addSource(new RasterSource("ortho-eox",fallback,256));
-        style.addLayerBelow(new RasterLayer("ortho-eox","ortho-eox").withProperties(visibility(hybrid ? "visible" : "none")),anchor);
+        style.addLayerBelow(new RasterLayer("ortho-eox","ortho-eox").withProperties((hybrid ? visibility(org.maplibre.android.style.layers.Property.VISIBLE) : visibility(org.maplibre.android.style.layers.Property.NONE))),anchor);
         addOrtho(style,"ortho-pt",PT,"Ortos2025-RGB", "Ortofotos: © DGT 2025, CC BY 4.0",anchor);
         addOrtho(style,"ortho-es",ES,"OI.OrthoimageCoverage", "Ortofotos: © Instituto Geográfico Nacional (IGN), CC BY 4.0",anchor);
         styleReady = true;
@@ -169,15 +201,14 @@ public final class DriveActivity extends Activity {
         tileSet.setMinZoom(5f);
         tileSet.setMaxZoom(18f);
         style.addSource(new RasterSource(id,tileSet,256));
-        style.addLayerBelow(new RasterLayer(id,id).withProperties(visibility(hybrid ? "visible" : "none")),anchor);
+        style.addLayerBelow(new RasterLayer(id,id).withProperties((hybrid ? visibility(org.maplibre.android.style.layers.Property.VISIBLE) : visibility(org.maplibre.android.style.layers.Property.NONE))),anchor);
     }
     private void updateBasemap() {
         if (!styleReady || map == null) return;
         map.getStyle(style -> {
             for (String id : new String[] {"ortho-eox","ortho-pt","ortho-es"}) {
                 Layer layer = style.getLayer(id);
-                if (layer != null) layer.setProperties(org.maplibre.android.style.layers.PropertyFactory.visibility(
-                    hybrid ? org.maplibre.android.style.layers.Property.VISIBLE : org.maplibre.android.style.layers.Property.NONE));
+                if (layer != null) layer.setProperties((hybrid ? visibility(org.maplibre.android.style.layers.Property.VISIBLE) : visibility(org.maplibre.android.style.layers.Property.NONE)));
             }
             hybridButton.setText(hybrid ? "Estradas" : "Híbrido");
             notice.setText(hybrid ? "Híbrido • Ortofotos DGT/IGN e fundo EOX • Sem trânsito em tempo real"
@@ -191,6 +222,8 @@ public final class DriveActivity extends Activity {
     }
     private void clearRoute() {
         ++routeGeneration;
+        stopFollowing(null);
+        followButton.setEnabled(false);
         selecting = false;
         currentRoute = null; origin = null; destination = null;
         stepsButton.setEnabled(false);
@@ -226,6 +259,8 @@ public final class DriveActivity extends Activity {
                 runOnUiThread(() -> {
                     if (isDestroyed() || request != routeGeneration) return;
                     currentRoute = result;
+                    gpsProgress=new Progress(result.path,result.maneuvers);
+                    followButton.setEnabled(gpsProgress.isUsable());
                     map.getStyle(this::drawRoute);
                     stepsButton.setEnabled(!result.steps.isEmpty());
                     routingStatus.setText(String.format(new java.util.Locale("pt","PT"),
@@ -265,6 +300,88 @@ public final class DriveActivity extends Activity {
             source.setGeoJson(feature);
         }
     }
+    private void toggleFollowing() {
+        if(tracking){stopFollowing("Seguimento GPS pausado."); return;}
+        if(!foreground||currentRoute==null||gpsProgress==null||!gpsProgress.isUsable())return;
+        if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION},GPS_PERMISSION);
+            return;
+        }
+        startFollowing();
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(code,permissions,results);
+        if(code!=GPS_PERMISSION || !foreground || currentRoute==null) return;
+        if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED) startFollowing();
+        else routingStatus.setText("O seguimento requer localização precisa em primeiro plano.");
+    }
+    private void startFollowing(){
+        if(!foreground||currentRoute==null) return;
+        gps=(LocationManager)getSystemService(LOCATION_SERVICE);
+        try {
+            if(gps==null||!gps.isProviderEnabled(LocationManager.GPS_PROVIDER)){
+                routingStatus.setText("Ativa a localização do telemóvel para seguir a rota.");
+                return;
+            }
+            tracking=true;
+            gps.requestLocationUpdates(LocationManager.GPS_PROVIDER,1000,0f,listener);
+            gpsUi.postDelayed(gpsTimeout,8500);
+            followButton.setText("Pausar GPS");
+            routingStatus.setText("A aguardar posição GPS. Começa junto da partida.");
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } catch(SecurityException|IllegalArgumentException ex) {
+            stopFollowing("GPS indisponível ou localização precisa não autorizada.");
+        }
+    }
+    private void stopFollowing(String status) {
+        tracking=false;
+        gpsUi.removeCallbacks(gpsTimeout);
+        if(gps!=null) {
+            try { gps.removeUpdates(listener); } catch(SecurityException ignored) {}
+            gps=null;
+        }
+        getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if(followButton!=null) followButton.setText("Seguir rota");
+        fix=null;
+        if(map!=null)map.getStyle(this::drawPosition);
+        if(status!=null&&routingStatus!=null)routingStatus.setText(status);
+    }
+    private void onFix(Location location){
+        if(!foreground||!tracking||gpsProgress==null||currentRoute==null)return;
+        long fixMs=location.getElapsedRealtimeNanos()/1_000_000;
+        long nowMs=SystemClock.elapsedRealtime();
+        Progress.Point position=new Progress.Point(location.getLongitude(),location.getLatitude());
+        int step=gpsProgress.update(position,location.hasAccuracy()?location.getAccuracy():Double.NaN,fixMs,nowMs);
+        if(step==Progress.UNRELIABLE) {
+            fix=null;
+            map.getStyle(this::drawPosition);
+            routingStatus.setText("GPS sem precisão suficiente. Instruções em pausa.");
+            return;
+        }
+        gpsUi.removeCallbacks(gpsTimeout);
+        gpsUi.postDelayed(gpsTimeout,Math.max(1,8500-(nowMs-fixMs)));
+        fix=position;
+        map.getStyle(this::drawPosition);
+        map.moveCamera(CameraUpdateFactory.newLatLng(new LatLng(position.lat,position.lon)));
+        if(step==Progress.OFF_ROUTE) routingStatus.setText("Fora do percurso ou longe da partida. Não há recálculo automático.");
+        else if(step==Progress.FINISHED) stopFollowing("Chegaste ao destino.");
+        else routingStatus.setText(currentRoute.steps.get(step));
+    }
+    private void drawPosition(Style style) {
+        String id="ignispyro-gps";
+        GeoJsonSource source=style.getSourceAs(id);
+        if(fix==null) {
+            if(source!=null){style.removeLayer(id);style.removeSource(id);}
+            return;
+        }
+        Feature feature=Feature.fromGeometry(Point.fromLngLat(fix.lon,fix.lat));
+        if(source==null){
+            style.addSource(new GeoJsonSource(id,feature));
+            style.addLayer(new CircleLayer(id,id).withProperties(circleColor("#1F78FF"),circleRadius(8f),
+                circleStrokeColor("#FFFFFF"),circleStrokeWidth(3f)));
+        } else source.setGeoJson(feature);
+    }
     private void showSteps() {
         if (currentRoute == null) return;
         TextView list = new TextView(this);
@@ -277,8 +394,8 @@ public final class DriveActivity extends Activity {
             .setView(scroll).setPositiveButton("Fechar",null).show();
     }
     @Override public void onStart(){ super.onStart(); mapView.onStart(); }
-    @Override public void onResume(){ super.onResume(); mapView.onResume(); }
-    @Override public void onPause(){ mapView.onPause(); super.onPause(); }
+    @Override public void onResume(){ super.onResume(); foreground=true; mapView.onResume(); }
+    @Override public void onPause(){ foreground=false; if(tracking)stopFollowing("Seguimento em pausa. Toca em Seguir rota para retomar."); mapView.onPause(); super.onPause(); }
     @Override public void onStop(){ mapView.onStop(); super.onStop(); }
     @Override public void onDestroy(){ ++routeGeneration; routes.shutdownNow(); mapView.onDestroy(); super.onDestroy(); }
     @Override public void onLowMemory(){ super.onLowMemory(); mapView.onLowMemory(); }
