@@ -49,7 +49,15 @@ const rn=JSON.parse(readFileSync(new URL('./dist/'+ROAD_DATA.replace(/^\.\//,'')
 assert.equal(rn.type,'FeatureCollection');
 assert.equal(rn.features.length,4077);
 assert.ok(rn.features.every(f=>['LineString','MultiLineString'].includes(f.geometry?.type)));
-assert.match(page,/Rede rodoviária IP/);
+assert.match(page,/Estradas oficiais PT\/ES/);
 console.log('Rede IP: 4077 geometrias lineares no site, com controlo e crédito.');
 
 assert.doesNotMatch(page,/Abrir (?:Google Maps|Waze|Apple Maps)/);
+
+const {ES_ROAD_DATA}=await import('./dist/map.mjs');
+const es=JSON.parse(readFileSync(new URL('./dist/'+ES_ROAD_DATA.replace(/^\.\//,''),import.meta.url)));
+assert.equal(es.type,'FeatureCollection');
+assert.equal(es.features.length,1303);
+assert.ok(es.features.every(f=>['LineString','MultiLineString'].includes(f.geometry?.type)));
+assert.equal(new Set([...rn.features,...es.features].map(f=>String(f.id))).size,5380);
+console.log('Rede ibérica oficial: 4 077 PT + 1 303 ES.');

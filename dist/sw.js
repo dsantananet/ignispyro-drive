@@ -1,4 +1,4 @@
-const NAME='ignis-drive-shell-v5-map';
+const NAME='ignis-drive-shell-v6-iberia';
 const ASSETS=['./','./index.html','./drive.css','./drive.mjs','./routes.mjs','./map.mjs','./iberia.mjs','./data/geo-iberia.mjs','./manifest.webmanifest','./ignispyro-logo.webp','./icon.svg','./icon-drive-192.png','./icon-drive-512.png','./apple-touch-icon.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(NAME).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('ignis-drive-shell-')&&k!==NAME).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));

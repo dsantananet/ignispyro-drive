@@ -40,3 +40,5 @@ O seletor no canto do mapa alterna Ruas OSM e Híbrido na Península Ibérica. O
 
 A camada **Rede rodoviária IP** mostra 4 077 troços da Rede Rodoviária Nacional das Infraestruturas de Portugal (ficheiro de 15/04/2026, CC BY 4.0). Geometrias simplificadas para visualização, não para cálculo de rotas nem para representar o estado do trânsito.
 Na versão publicada, os locais podem ser marcados; o itinerário interno permanece em desenvolvimento.
+
+A camada Estradas oficiais PT/ES inclui 1 303 troços da rede estatal espanhola (HERMES, Ministerio de Transportes y Movilidad Sostenible, [licença de dados abertos](https://nap.transportes.gob.es/licencia-datos)). OSM complementa a rede com estradas locais e autonómicas. As duas camadas oficiais são cartográficas; não constituem um grafo de rotas.

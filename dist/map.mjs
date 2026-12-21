@@ -1,9 +1,12 @@
 import {localPoint,regions} from './iberia.mjs';
 export const BASE_PATH='./data/osm-liberty.json';
 export const WMS='https://geo.dgterritorio.gov.pt/wms/ortos2025?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=Ortos2025-RGB&STYLES=&SRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/jpeg';
-const IP_ROADS='ip-road-reference';
 export const ROAD_DATA='./data/rede-rodoviaria-ip.geojson';
-const ROAD_CREDIT='Infraestruturas de Portugal, Rede Rodoviária Nacional · CC BY 4.0';
+export const ES_ROAD_DATA='./data/rede-rodoviaria-es-rce.geojson';
+const networks=[
+ {id:'roads-pt',url:ROAD_DATA,credit:'Infraestruturas de Portugal, Rede Rodoviária Nacional · CC BY 4.0'},
+ {id:'roads-es',url:ES_ROAD_DATA,credit:'Ministerio de Transportes y Movilidad Sostenible (España), HERMES · licencia de datos abiertos'}
+];
 function closePicker(){const menu=document.getElementById('map-picker');if(menu)menu.open=false;}
 export const mapPoint=localPoint;
 export const SENTINEL_TILES='https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg';
@@ -40,21 +43,22 @@ async function makeVectorMap(){
  let pins=[],mode='streets',healthy=false;let failedImagery=false;
  const buttons=['streets','hybrid'].map(id=>document.getElementById(id));
  function styleState(){
-  const c=document.getElementById('show-ip'),visible=c.checked?'visible':'none';
-  for(const id of [IP_ROADS+'-casing',IP_ROADS])if(map.getLayer(id))map.setLayoutProperty(id,'visibility',visible);
+  const visible=document.getElementById('show-ip').checked?'visible':'none';
+  for(const n of networks)for(const id of [n.id+'-casing',n.id+'-reference'])if(map.getLayer(id))map.setLayoutProperty(id,'visibility',visible);
  }
  function insert(){
-  if(!map.getSource('ip-roads')){
-   map.addSource('ip-roads',{type:'geojson',data:ROAD_DATA,attribution:ROAD_CREDIT});
+  for(const n of networks){
+   if(map.getSource(n.id))continue;
+   map.addSource(n.id,{type:'geojson',data:n.url,attribution:n.credit});
    const layout={'line-cap':'round','line-join':'round'};
-   map.addLayer({id:IP_ROADS+'-casing',type:'line',source:'ip-roads',minzoom:5,layout,paint:{'line-color':'#143a57','line-width':['interpolate',['linear'],['zoom'],5,0.8,11,3.8,17,7.5],'line-opacity':.78}});
-   map.addLayer({id:IP_ROADS,type:'line',source:'ip-roads',minzoom:5,layout,paint:{'line-color':'#a0dcff','line-width':['interpolate',['linear'],['zoom'],5,0.5,11,1.9,17,4.0],'line-opacity':.95}});
+   map.addLayer({id:n.id+'-casing',type:'line',source:n.id,minzoom:5,layout,paint:{'line-color':'#143a57','line-width':['interpolate',['linear'],['zoom'],5,0.8,11,3.8,17,7.5],'line-opacity':.78}});
+   map.addLayer({id:n.id+'-reference',type:'line',source:n.id,minzoom:5,layout,paint:{'line-color':'#a0dcff','line-width':['interpolate',['linear'],['zoom'],5,0.5,11,1.9,17,4.0],'line-opacity':.95}});
   }
   styleState();
  }
  map.on('style.load',insert);
- map.on('idle',()=>{if(!healthy){healthy=true;status.textContent='Linhas azuis: rede rodoviária nacional das Infraestruturas de Portugal.'}});
- map.on('error',e=>{if(e.sourceId==='ip-roads'&&document.getElementById('show-ip').checked)status.textContent='Rede IP temporariamente indisponível. O mapa base continua disponível.';if(mode==='hybrid'&&e.sourceId==='sentinel'){failedImagery=true;status.textContent='Alguns mosaicos de satélite não carregaram. As ruas continuam disponíveis.'}});
+ map.on('idle',()=>{if(!healthy){healthy=true;status.textContent='Linhas azuis: rede oficial de estradas de Portugal e Espanha.'}});
+ map.on('error',e=>{if(networks.some(n=>n.id===e.sourceId)&&document.getElementById('show-ip').checked)status.textContent='Uma camada da rede oficial não carregou. O mapa base continua disponível.';if(mode==='hybrid'&&e.sourceId==='sentinel'){failedImagery=true;status.textContent='Alguns mosaicos de satélite não carregaram. As ruas continuam disponíveis.'}});
  buttons.forEach(button=>button.addEventListener('click',()=>{closePicker();if(mode===button.id)return;mode=button.id;failedImagery=false;for(const b of buttons)b.setAttribute('aria-pressed',String(b.id===mode));map.setStyle(mode==='hybrid'?hybrid:base,{diff:false});status.textContent=mode==='hybrid'?mapCaption:'Ruas e nomes OpenStreetMap.'}));
  document.getElementById('show-ip').addEventListener('change',styleState);
  function markers(origin,dest){
@@ -86,15 +90,17 @@ async function makeFallback(){
  map.createPane('aerial'); map.getPane('aerial').style.zIndex=250;
  const lower=L.tileLayer(SENTINEL_TILES,{attribution:satellite.attribution,maxNativeZoom:satellite.maxzoom,maxZoom:20,keepBuffer:1,pane:'satellite'});
  const orthos=Object.entries(hybridSources).map(([id,c])=>L.tileLayer.wms(c.base,{layers:c.layer,format:'image/png',transparent:true,version:'1.3.0',attribution:c.attribution,bounds:[[c.bounds[1],c.bounds[0]],[c.bounds[3],c.bounds[2]]],maxNativeZoom:c.zoom,maxZoom:20,keepBuffer:1,pane:'aerial'}));
- let road=null,roadLoad=null;
+ const states=networks.map(n=>({...n,layer:null,load:null}));
  const checkbox=document.getElementById('show-ip');
- async function syncRoad(){
-  if(!checkbox.checked){if(road&&map.hasLayer(road))road.remove();return;}
-  if(!road){
-   if(!roadLoad)roadLoad=fetch(ROAD_DATA).then(r=>{if(!r.ok)throw Error('Rede IP');return r.json();}).then(data=>L.geoJSON(data,{attribution:ROAD_CREDIT,interactive:false,style:{color:'#78c7f7',weight:2,opacity:.88}}));
-   try {road=await roadLoad;}catch{roadLoad=null;if(checkbox.checked)status.textContent='Rede IP temporariamente indisponível. O mapa base continua disponível.';return;}
+ function syncRoad(){
+  for(const n of states){
+   if(!checkbox.checked){if(n.layer&&map.hasLayer(n.layer))n.layer.remove();continue;}
+   if(n.layer){if(!map.hasLayer(n.layer))n.layer.addTo(map);continue;}
+   if(!n.load)n.load=fetch(n.url).then(r=>{if(!r.ok)throw Error('Rede oficial');return r.json();}).then(data=>{
+    n.layer=L.geoJSON(data,{attribution:n.credit,interactive:false,style:{color:'#78c7f7',weight:2,opacity:.88}});
+    if(checkbox.checked)n.layer.addTo(map);
+   }).catch(()=>{n.load=null;if(checkbox.checked)status.textContent='Uma camada da rede oficial não carregou. O mapa base continua disponível.'});
   }
-  if(checkbox.checked&&!map.hasLayer(road))road.addTo(map);
  }
  const labelIcons=L.layerGroup(['Castelo Branco, Portugal','Fundão, Portugal','Covilhã, Portugal','Lisboa, Portugal','Porto, Portugal','Madrid, Espanha','Badajoz, Espanha','Sevilla, Espanha','Barcelona, Espanha','Funchal, Portugal','Ponta Delgada, Portugal','Las Palmas de Gran Canaria, Espanha'].flatMap(label=>{
   const p=mapPoint(label); if(!p)return [];
@@ -102,7 +108,7 @@ async function makeFallback(){
   return [L.marker([p[1],p[0]],{icon:L.divIcon({className:'town-label',html:e,iconSize:[110,20],iconAnchor:[55,10]}),interactive:false})];
  }));
  let mode='streets',pins=[],hasTiles=false;
- streets.on('tileload',()=>{if(mode==='streets'&&!hasTiles){hasTiles=true;status.textContent='Mapa de ruas ligado. Linhas azuis: rede rodoviária nacional IP.'}});
+ streets.on('tileload',()=>{if(mode==='streets'&&!hasTiles){hasTiles=true;status.textContent='Mapa de ruas ligado. Linhas azuis: rede oficial de estradas de Portugal e Espanha.'}});
  for(const orto of orthos)orto.on('tileload',()=>{if(mode==='hybrid'&&!hasTiles){hasTiles=true;status.textContent=mapCaption+' Vista compatível.'}});
  checkbox.addEventListener('change',syncRoad);
  void syncRoad();
