@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <application android:theme="@style/DriveTheme" android:label="IGNISPYRO Drive"
+        android:icon="@drawable/ignispyro_drive" android:usesCleartextTraffic="false"
+        android:allowBackup="false">
+        <activity android:name=".DriveActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

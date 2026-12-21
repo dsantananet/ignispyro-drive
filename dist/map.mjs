@@ -1,18 +1,24 @@
-import {coord,compact} from './routes.mjs';
+import {localPoint,regions} from './iberia.mjs';
 export const BASE_PATH='./data/osm-liberty.json';
 export const WMS='https://cartografia.dgterritorio.gov.pt/wms/ortos2025?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=Ortos2025-RGB&STYLES=&SRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/jpeg';
 const A23='a23-reference';
-const towns={'castelo branco, portugal':[-7.4915,39.8222],'fundao, portugal':[-7.5014,40.1392],'covilha, portugal':[-7.5039,40.2804]};
-const plain=t=>compact(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
-export function mapPoint(value){
- const t=plain(value),p=coord(t);
- return p?[p[1],p[0]]:towns[t]??towns[t+', portugal']??null;
+export const mapPoint=localPoint;
+const hybridSources={
+ dgt:{base:'https://cartografia.dgterritorio.gov.pt/wms/ortos2025',layer:'Ortos2025-RGB',bounds:[-9.60,36.89,-6.14,42.23],attribution:'DGT, Ortofotos 2025 · CC BY 4.0',zoom:20},
+ pnoa:{base:'https://www.ign.es/wms-inspire/pnoa-ma',layer:'OI.OrthoimageCoverage',bounds:[-18.25,27.5,4.6,44.1],attribution:'© Instituto Geográfico Nacional (Espanha), PNOA · CC BY 4.0',zoom:19},
+ madeira:{base:'https://irig-sig.madeira.gov.pt/ows/pg/qwc_config/DIR_orto_mosaico',layer:'Ortos',bounds:[-17.35,32.35,-16.15,33.2],attribution:'DROTe / iRIG Madeira, Ortofotomapas RAM 2023',zoom:19}
+};
+export const imageryIds=Object.keys(hybridSources);
+function configuredLayers(){
+ return Object.fromEntries(Object.entries(hybridSources).map(([id,c])=>[id,{type:'raster',tileSize:256,tiles:[c.base+'?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS='+c.layer+'&STYLES=&CRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/png&TRANSPARENT=TRUE'],bounds:c.bounds,maxzoom:c.zoom,attribution:c.attribution}]));
 }
+const mapCaption='Híbrido: DGT (Portugal continental), PNOA (Espanha), Madeira 2023. Açores: mapa de ruas.';
 export function hybridStyle(base){
- const layers=base.layers.filter(x=>['transportation','transportation_name','place','water_name'].includes(x['source-layer']))
+ const isOverlay=x=>['transportation','transportation_name','place','water_name'].includes(x['source-layer']);
+ const overlays=base.layers.filter(isOverlay)
    .map(x=>x.type==='symbol'&&x.layout?.['text-field']?{...x,paint:{...x.paint,'text-color':'#ffffff','text-halo-color':'#102938','text-halo-width':1.4}}:x);
- return {...base,sources:{openmaptiles:base.sources.openmaptiles,dgt2025:{type:'raster',tileSize:256,tiles:[WMS],bounds:[-9.60,36.89,-6.14,42.23],maxzoom:20,attribution:'Fonte: Direção-Geral do Território (DGT), ortofotos RGB 2025 · CC BY 4.0'}},
- layers:[{id:'exterior',type:'background',paint:{'background-color':'#273d47'}},{id:'orto-rgb',type:'raster',source:'dgt2025',paint:{'raster-fade-duration':0}},...layers]};
+ return {...base,sources:{...base.sources,...configuredLayers()},
+ layers:[...base.layers.filter(x=>!isOverlay(x)),...['pnoa','dgt','madeira'].map(id=>({id:'photo-'+id,type:'raster',source:id,paint:{'raster-fade-duration':0}})),...overlays]};
 }
 async function makeVectorMap(){
  const L=globalThis.maplibregl, el=document.getElementById('drive-map'), status=document.getElementById('map-status');
@@ -20,9 +26,12 @@ async function makeVectorMap(){
  L.setWorkerUrl(new URL('./vendor/maplibre-gl-csp-worker.js',import.meta.url).href);
  const reply=await fetch(BASE_PATH);if(!reply.ok)throw Error('Mapa base indisponível');
  const base=await reply.json(), hybrid=hybridStyle(base);
- const map=new L.Map({container:el,style:base,center:[-7.5,40.055],zoom:8.65,hash:false,renderWorldCopies:false,attributionControl:false});
+ const map=new L.Map({container:el,style:base,center:[-4.1,40.1],zoom:5.25,hash:false,renderWorldCopies:false,attributionControl:false});
  map.addControl(new L.AttributionControl({compact:true}),'bottom-right');
  map.addControl(new L.NavigationControl({showCompass:false}),'top-right');
+ const region=document.getElementById('view-region');
+ function fitRegion(){map.fitBounds(regions[region.value]||regions.iberia,{padding:24,duration:0});}
+ region.addEventListener('change',fitRegion);map.once('load',fitRegion);
  let pins=[],mode='streets',healthy=false;let failedImagery=false;
  const buttons=['streets','hybrid'].map(id=>document.getElementById(id));
  function styleState(){const c=document.getElementById('show-a23');if(map.getLayer(A23))map.setLayoutProperty(A23,'visibility',c.checked?'visible':'none');}
@@ -35,8 +44,8 @@ async function makeVectorMap(){
  }
  map.on('style.load',insert);
  map.on('idle',()=>{if(!healthy){healthy=true;status.textContent='Seleciona os locais para os veres no mapa. A linha azul é a A23 de referência.'}});
- map.on('error',e=>{if(mode==='hybrid'&&(e.sourceId==='dgt2025'||String(e.error?.message).includes('cartografia.dgterritorio'))){failedImagery=true;status.textContent='Foto aérea indisponível nesta área. Podes voltar ao mapa de ruas.'}});
- buttons.forEach(button=>button.addEventListener('click',()=>{if(mode===button.id)return;mode=button.id;failedImagery=false;for(const b of buttons)b.setAttribute('aria-pressed',String(b.id===mode));map.setStyle(mode==='hybrid'?hybrid:base,{diff:false});status.textContent=mode==='hybrid'?'Foto aérea DGT 2025 e estradas OSM · Portugal continental.':'Ruas e nomes OpenStreetMap.'}));
+ map.on('error',e=>{if(mode==='hybrid'&&(imageryIds.includes(e.sourceId)||String(e.error?.message).includes('cartografia.dgterritorio'))){failedImagery=true;status.textContent='Foto aérea indisponível nesta área. Podes voltar ao mapa de ruas.'}});
+ buttons.forEach(button=>button.addEventListener('click',()=>{if(mode===button.id)return;mode=button.id;failedImagery=false;for(const b of buttons)b.setAttribute('aria-pressed',String(b.id===mode));map.setStyle(mode==='hybrid'?hybrid:base,{diff:false});status.textContent=mode==='hybrid'?mapCaption:'Ruas e nomes OpenStreetMap.'}));
  document.getElementById('show-a23').addEventListener('change',styleState);
  function markers(origin,dest){
   for(const p of pins)p.remove();pins=[];
@@ -58,24 +67,28 @@ async function makeFallback(){
  const L=globalThis.L, el=document.getElementById('drive-map'), status=document.getElementById('map-status');
  if(!L)throw Error('Mapa compatível indisponível');
  el.replaceChildren();
- const map=L.map(el,{scrollWheelZoom:false}).setView([40.05,-7.5],9);
+ const map=L.map(el,{scrollWheelZoom:false});
+ const region=document.getElementById('view-region');const fitRegion=()=>map.fitBounds((regions[region.value]||regions.iberia).map(([lon,lat])=>[lat,lon]),{padding:[10,10]});
+ fitRegion();region.addEventListener('change',fitRegion);
  const streets=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',maxZoom:19,keepBuffer:1}).addTo(map);
- const orto=L.tileLayer.wms('https://cartografia.dgterritorio.gov.pt/wms/ortos2025',{layers:'Ortos2025-RGB',format:'image/jpeg',transparent:false,version:'1.1.1',attribution:'Fonte: DGT, ortofotos 2025 · CC BY 4.0',bounds:[[36.89,-9.60],[42.23,-6.14]],maxZoom:19,keepBuffer:1});
+ map.createPane('aerial'); map.getPane('aerial').style.zIndex=250;
+ const orthos=Object.entries(hybridSources).map(([id,c])=>L.tileLayer.wms(c.base,{layers:c.layer,format:'image/png',transparent:true,version:'1.3.0',attribution:c.attribution,bounds:[[c.bounds[1],c.bounds[0]],[c.bounds[3],c.bounds[2]]],maxNativeZoom:c.zoom,maxZoom:20,keepBuffer:1,pane:'aerial'}));
  const road=L.geoJSON(await fetch('./data/a23-ip.geojson').then(r=>r.json()),{style:{color:'#42d9d4',weight:4,opacity:.93}}).addTo(map);
- const labelIcons=L.layerGroup(Object.entries(towns).map(([name,[lon,lat]])=>{
-  const label={'castelo branco, portugal':'Castelo Branco','fundao, portugal':'Fundão','covilha, portugal':'Covilhã'}[name];
-  return L.marker([lat,lon],{icon:L.divIcon({className:'town-label',html:label,iconSize:[110,20],iconAnchor:[55,10]}),interactive:false});
+ const labelIcons=L.layerGroup(['Castelo Branco, Portugal','Fundão, Portugal','Covilhã, Portugal','Lisboa, Portugal','Porto, Portugal','Madrid, Espanha','Badajoz, Espanha','Sevilla, Espanha','Barcelona, Espanha','Funchal, Portugal','Ponta Delgada, Portugal','Las Palmas de Gran Canaria, Espanha'].flatMap(label=>{
+  const p=mapPoint(label); if(!p)return [];
+  const e=document.createElement('span');e.textContent=label.split(',')[0];
+  return [L.marker([p[1],p[0]],{icon:L.divIcon({className:'town-label',html:e,iconSize:[110,20],iconAnchor:[55,10]}),interactive:false})];
  }));
  let mode='streets',pins=[],hasTiles=false;
  streets.on('tileload',()=>{if(mode==='streets'&&!hasTiles){hasTiles=true;status.textContent='Mapa de ruas ligado. A linha azul é a A23 de referência.'}});
- orto.on('tileload',()=>{if(mode==='hybrid'&&!hasTiles){hasTiles=true;status.textContent='Híbrido compatível: foto DGT, A23 de referência e nomes das localidades-piloto.'}});
+ for(const orto of orthos)orto.on('tileload',()=>{if(mode==='hybrid'&&!hasTiles){hasTiles=true;status.textContent=mapCaption+' Vista compatível.'}});
  function syncRoad(){const on=document.getElementById('show-a23').checked;if(on&&!map.hasLayer(road))road.addTo(map);if(!on&&map.hasLayer(road))map.removeLayer(road);}
  document.getElementById('show-a23').addEventListener('change',syncRoad);
  for(const id of ['streets','hybrid'])document.getElementById(id).addEventListener('click',()=>{
   if(mode===id)return;mode=id;hasTiles=false;
   for(const key of ['streets','hybrid'])document.getElementById(key).setAttribute('aria-pressed',String(key===mode));
-  if(mode==='hybrid'){map.removeLayer(streets);orto.addTo(map);labelIcons.addTo(map);status.textContent='A carregar fotografia aérea da DGT…';}else{map.removeLayer(orto);map.removeLayer(labelIcons);streets.addTo(map);status.textContent='A carregar mapa de ruas…';}
-  orto.setZIndex(1);syncRoad();
+  if(mode==='hybrid'){for(const orto of orthos)orto.addTo(map);labelIcons.addTo(map);status.textContent=mapCaption;}else{for(const orto of orthos)map.removeLayer(orto);map.removeLayer(labelIcons);status.textContent='Mapa de ruas OpenStreetMap.';}
+  syncRoad();
  });
  status.textContent='Mapa de ruas · modo compatível.';
  function markers(origin,dest){

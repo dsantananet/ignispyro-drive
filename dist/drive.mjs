@@ -1,9 +1,11 @@
+import {suggestions} from './iberia.mjs';
 import {compact,navLinks} from './routes.mjs';
 import {makeMap} from './map.mjs';
 let map = null;
 makeMap().then(value=>{map=value;if(value&&!document.getElementById('result').hidden)value.markers(document.getElementById('origin').value,document.getElementById('destination').value)}).catch(()=>{document.getElementById('map-status').textContent='Mapa temporariamente indisponível; o planeador continua disponível.'});
 const $=id=>document.getElementById(id);
 const form=$('route'),origin=$('origin'),dest=$('destination'),gps=$('gps-status'),res=$('result');
+const options=suggestions().map(value=>{const el=document.createElement('option');el.value=value;return el});$('iberia-places').replaceChildren(...options);
 const clear=()=>{res.hidden=true;dest.setCustomValidity('');gps.textContent=''};
 for(const el of [origin,dest])el.addEventListener('input',clear);
 document.querySelectorAll('[data-place]').forEach(x=>x.addEventListener('click',()=>{dest.value=x.dataset.place;clear();dest.focus()}));
