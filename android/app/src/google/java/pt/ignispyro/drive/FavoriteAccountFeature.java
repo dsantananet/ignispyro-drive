@@ -74,7 +74,8 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
         profileDialog=new AlertDialog.Builder(activity).setTitle(BuildConfig.DRIVE_GOOGLE_QA?title+" (QA)":title)
             .setItems(new String[]{tr("Consultar favoritos da conta","View account favourites"),(BuildConfig.DRIVE_GOOGLE_QA?tr("Rever e guardar favoritos fictícios","Review and save test favourites"):tr("Enviar deste aparelho para a nuvem","Send from this device to the cloud")),
                 tr("Apagar todos os favoritos na conta","Delete all account favourites"),tr("Terminar sessão Google nesta app","Sign out of Google in this app"),
-                tr("Dados da conta","Account details"),tr("Importar da nuvem para este aparelho","Import from the cloud to this device")},
+                tr("Dados da conta","Account details"),tr("Importar da nuvem para este aparelho","Import from the cloud to this device"),
+                tr("Escolher avatar","Choose avatar")},
                 (d,i)->{
                     if(!usable()||busy)return;
                     if(i==0)readCloud(false,false);
@@ -82,7 +83,8 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
                     else if(i==2)readCloud(false,true);
                     else if(i==3)logout();
                     else if(i==4)showProfileDetails();
-                    else confirmCloudCopyEntry();
+                    else if(i==5)confirmCloudCopyEntry();
+                    else chooseAvatar();
                 }).setNegativeButton(tr("Fechar","Close"),null).show();
     }
     private void confirmCloudCopyEntry(){
@@ -97,6 +99,42 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
                 "Open the list, choose a favourite and tap Save on this device. Only confirmed items are copied into free slots. The cloud is unchanged."))
             .setPositiveButton(tr("Escolher favoritos","Choose favourites"),(d,w)->{if(currentCloud(stamp))readCloud(false,false);})
             .setNegativeButton(tr("Cancelar","Cancel"),null).show();
+    }
+    private int dp(float v){return Math.round(v*activity.getResources().getDisplayMetrics().density);}
+    private void chooseAvatar(){
+        long stamp=epoch;if(!currentCloud(stamp))return;
+        android.widget.LinearLayout box=new android.widget.LinearLayout(activity);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);box.setPadding(dp(16),dp(10),dp(16),dp(8));
+        android.widget.TextView hint=new android.widget.TextView(activity);
+        hint.setText(tr("O avatar escolhido fica só neste dispositivo. Não altera a tua conta Google.",
+            "The avatar choice stays on this device. It does not change your Google account."));box.addView(hint);
+        int selected=host.avatarChoice();
+        for(int row=0;row<2;row++){
+            android.widget.LinearLayout line=new android.widget.LinearLayout(activity);line.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+            for(int col=0;col<3;col++){
+                final int choice=row*3+col;
+                android.widget.LinearLayout tile=new android.widget.LinearLayout(activity);
+                tile.setOrientation(android.widget.LinearLayout.VERTICAL);tile.setGravity(android.view.Gravity.CENTER);
+                tile.setPadding(dp(2),dp(5),dp(2),dp(5));
+                android.widget.ImageView pic=new android.widget.ImageView(activity);
+                pic.setImageBitmap(DriveAvatar.draw(dp(54),choice,false));
+                tile.addView(pic,new android.widget.LinearLayout.LayoutParams(dp(54),dp(54)));
+                android.widget.TextView name=new android.widget.TextView(activity);
+                name.setGravity(android.view.Gravity.CENTER);name.setTextSize(12);
+                String label=DriveAvatar.label(choice,en());
+                name.setText(choice==selected?label+" ✓":label);tile.addView(name);
+                tile.setFocusable(true);tile.setContentDescription(choice==selected?label+", "+tr("selecionado","selected"):label);
+                tile.setOnClickListener(v->{
+                    if(!currentCloud(stamp)){closeProfileDialog();return;}
+                    host.setAvatarChoice(choice);closeProfileDialog();options();
+                });
+                line.addView(tile,new android.widget.LinearLayout.LayoutParams(0,dp(88),1));
+            }
+            box.addView(line);
+        }
+        closeProfileDialog();
+        profileDialog=new AlertDialog.Builder(activity).setTitle(tr("Escolher avatar","Choose avatar")).setView(box)
+            .setNegativeButton(tr("Fechar","Close"),null).show();
     }
     private void showProfileDetails(){
         if(!currentCloud(epoch))return;

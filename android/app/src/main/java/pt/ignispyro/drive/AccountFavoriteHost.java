@@ -8,4 +8,6 @@ interface AccountFavoriteHost {
     void accountSession(long epoch,long expiry,AccountProfile profile);
     void accountPins(long epoch,FavoriteBook book);
     void hideAccountPins();
+    int avatarChoice();
+    void setAvatarChoice(int choice);
 }

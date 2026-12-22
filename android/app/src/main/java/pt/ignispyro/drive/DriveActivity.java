@@ -346,6 +346,11 @@ public final class DriveActivity extends Activity {
                     if(accountMap.put(epoch,book,nowAccount())&&map!=null)map.getStyle(DriveActivity.this::drawAccountMarkers);
                 }
                 @Override public void hideAccountPins(){hideAccountMap();}
+                @Override public int avatarChoice(){return avatarStyle();}
+                @Override public void setAvatarChoice(int choice){
+                    getPreferences(MODE_PRIVATE).edit().putInt("avatar-style",DriveAvatar.choice(choice)).apply();
+                    updateAccountHeader();
+                }
             });
         }
         LinearLayout root = new LinearLayout(this);
@@ -1593,22 +1598,13 @@ public final class DriveActivity extends Activity {
         accountMap.clear();accountProfile=null;updateAccountHeader();
         if(map!=null&&!isDestroyed())map.getStyle(this::drawAccountMarkers);
     }
+    private int avatarStyle(){return DriveAvatar.choice(getPreferences(MODE_PRIVATE).getInt("avatar-style",0));}
     private void updateAccountHeader(){
         if(accountHeader==null)return;
         boolean active=accountMap.active(nowAccount());
         accountHeader.setImageResource(active?R.drawable.drive_account_active:R.drawable.drive_account);
         AccountProfile profile=active?accountProfile:null;
-        if(profile!=null&&!profile.initials().isEmpty()){
-            int size=dp(28);
-            android.graphics.Bitmap avatar=android.graphics.Bitmap.createBitmap(size,size,android.graphics.Bitmap.Config.ARGB_8888);
-            android.graphics.Canvas canvas=new android.graphics.Canvas(avatar);
-            android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-            paint.setColor(0xff90e6bf);canvas.drawCircle(size/2f,size/2f,size/2f,paint);
-            paint.setColor(NAVY);paint.setTextSize(dp(11));paint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-            paint.setTextAlign(android.graphics.Paint.Align.CENTER);
-            canvas.drawText(profile.initials(),size/2f,size/2f-(paint.ascent()+paint.descent())/2f,paint);
-            accountHeader.setImageBitmap(avatar);
-        }
+        if(active)accountHeader.setImageBitmap(DriveAvatar.draw(dp(34),avatarStyle(),true));
         String identity=profile!=null&&!profile.name.isEmpty()?": "+profile.name:"";
         accountHeader.setContentDescription(active?(incidentEnglish()?"Google Account, signed in":"Conta Google, sessão iniciada")+identity:
             (incidentEnglish()?"Google Account, sign-in options":"Conta Google, opções de início de sessão"));
