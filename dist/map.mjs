@@ -1,3 +1,4 @@
+import {trafficStyle,incidentStyle} from './traffic-map.mjs';
 import {localPoint,regions} from './iberia.mjs';
 export const BASE_PATH='./data/osm-liberty.json';
 export const WMS='https://geo.dgterritorio.gov.pt/wms/ortos2025?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=Ortos2025-RGB&STYLES=&SRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/jpeg';
@@ -41,6 +42,46 @@ async function makeVectorMap(){
  function fitRegion(){map.fitBounds(regions[region.value]||regions.iberia,{padding:24,duration:0});}
  region.addEventListener('change',()=>{fitRegion();closePicker();});map.once('load',fitRegion);
  let pins=[],mode='streets',healthy=false;let failedImagery=false;
+ let routePoints=null,navMarker=null;
+ const trafficStatus=document.getElementById('traffic-status'), incidentStatus=document.getElementById('incident-status');
+ const overlayList=[
+  {id:'drive-traffic',control:document.getElementById('show-live-traffic'),output:trafficStatus,definition:trafficStyle(location.origin),label:'Trânsito'},
+  {id:'drive-incidents',control:document.getElementById('show-live-incidents'),output:incidentStatus,definition:incidentStyle(location.origin),label:'Incidentes'}
+ ];
+ const failures=new Set();
+ function write(x,kind,text){
+  if(x.output.dataset.state!==kind){x.output.dataset.state=kind;x.output.textContent=text;}
+ }
+ function state(){
+  for(const x of overlayList){
+   if(x.id==='drive-incidents')x.output.hidden=!x.control.checked;
+   if(!x.control.checked){write(x,'off',x.label+' desligado');continue;}
+   if(map.getZoom()<7){write(x,'zoom','Aproxima para ver '+x.label.toLowerCase());continue;}
+   const ids=x.definition.layers.map(l=>l.id).filter(id=>map.getLayer(id));
+   const visible=ids.length&&map.queryRenderedFeatures({layers:ids}).length>0;
+   if(visible){write(x,failures.has(x.id)?'partial':'visible',x.label+': dados '+(failures.has(x.id)?'parciais':'TomTom visíveis'));continue;}
+   if(failures.has(x.id)){write(x,'unavailable',x.label+': feed indisponível nesta vista');continue;}
+   if(!ids.length||!map.isSourceLoaded(x.id)){write(x,'pending',x.label+': a verificar dados…');continue;}
+   write(x,'empty',x.label+': sem dados nesta vista');
+  }
+ }
+ function insertTraffic(){
+  for(const x of overlayList){
+   if(!x.control.checked){
+    for(const l of x.definition.layers)if(map.getLayer(l.id))map.removeLayer(l.id);
+    if(map.getSource(x.id))map.removeSource(x.id);
+    failures.delete(x.id);continue;
+   }
+   if(map.getSource(x.id))continue;
+   map.addSource(x.id,x.definition.source);
+   for(const layer of x.definition.layers)map.addLayer(layer,map.getLayer('drive-route-casing')?'drive-route-casing':undefined);
+  }
+  state();
+ }
+ for(const x of overlayList)x.control.addEventListener('change',()=>{if(map.getStyle()?.layers)insertTraffic()});
+ map.on('idle',state);
+ map.on('error',e=>{if(overlayList.some(x=>x.id===e.sourceId)){failures.add(e.sourceId);state()}});
+ map.on('moveend',state);
  const buttons=['streets','hybrid'].map(id=>document.getElementById(id));
  function styleState(){
   const visible=document.getElementById('show-ip').checked?'visible':'none';
@@ -54,12 +95,12 @@ async function makeVectorMap(){
    map.addLayer({id:n.id+'-casing',type:'line',source:n.id,minzoom:5,layout,paint:{'line-color':'#143a57','line-width':['interpolate',['linear'],['zoom'],5,0.8,11,3.8,17,7.5],'line-opacity':.78}});
    map.addLayer({id:n.id+'-reference',type:'line',source:n.id,minzoom:5,layout,paint:{'line-color':'#a0dcff','line-width':['interpolate',['linear'],['zoom'],5,0.5,11,1.9,17,4.0],'line-opacity':.95}});
   }
-  styleState();
+  styleState();insertTraffic();syncRoute();
  }
  map.on('style.load',insert);
  map.on('idle',()=>{if(!healthy){healthy=true;status.textContent='Linhas azuis: rede oficial de estradas de Portugal e Espanha.'}});
  map.on('error',e=>{if(networks.some(n=>n.id===e.sourceId)&&document.getElementById('show-ip').checked)status.textContent='Uma camada da rede oficial não carregou. O mapa base continua disponível.';if(mode==='hybrid'&&e.sourceId==='sentinel'){failedImagery=true;status.textContent='Alguns mosaicos de satélite não carregaram. As ruas continuam disponíveis.'}});
- buttons.forEach(button=>button.addEventListener('click',()=>{closePicker();if(mode===button.id)return;mode=button.id;failedImagery=false;for(const b of buttons)b.setAttribute('aria-pressed',String(b.id===mode));map.setStyle(mode==='hybrid'?hybrid:base,{diff:false});status.textContent=mode==='hybrid'?mapCaption:'Ruas e nomes OpenStreetMap.'}));
+ buttons.forEach(button=>button.addEventListener('click',()=>{closePicker();if(mode===button.id)return;mode=button.id;failedImagery=false;failures.clear();for(const b of buttons)b.setAttribute('aria-pressed',String(b.id===mode));map.setStyle(mode==='hybrid'?hybrid:base,{diff:false});status.textContent=mode==='hybrid'?mapCaption:'Ruas e nomes OpenStreetMap.'}));
  document.getElementById('show-ip').addEventListener('change',styleState);
  function markers(origin,dest){
   for(const p of pins)p.remove();pins=[];
@@ -67,9 +108,30 @@ async function makeVectorMap(){
   for(const [point,text,type] of data){const e=document.createElement('span');e.className='drive-pin '+type;e.title=text;const p=new L.Marker({element:e}).setLngLat(point).setPopup(new L.Popup().setText(text)).addTo(map);pins.push(p)}
   if(data.length===2){map.fitBounds(new L.LngLatBounds(data[0][0],data[1][0]),{padding:48,maxZoom:14,duration:0});}
   else if(data.length===1){map.easeTo({center:data[0][0],zoom:11,duration:0});}
-  if(!failedImagery)status.textContent=data.length?'Locais marcados. A navegação dentro da app ainda não está disponível.':'Este destino ainda não tem uma posição no mapa. Experimenta escrever coordenadas.';
+  if(!failedImagery)status.textContent=data.length?'Locais marcados.':'Este destino ainda não tem uma posição no mapa. Experimenta escrever coordenadas.';
  }
- return {markers};
+
+ function syncRoute(){
+  const data={type:'FeatureCollection',features:routePoints?[{type:'Feature',geometry:{type:'LineString',coordinates:routePoints},properties:{}}]:[]};
+  const source=map.getSource('drive-route');
+  if(source){source.setData(data);return;}
+  map.addSource('drive-route',{type:'geojson',data});
+  const layout={'line-cap':'round','line-join':'round'};
+  map.addLayer({id:'drive-route-casing',type:'line',source:'drive-route',layout,paint:{'line-color':'#fff','line-width':8}});
+  map.addLayer({id:'drive-route-line',type:'line',source:'drive-route',layout,paint:{'line-color':'#7041ec','line-width':4}});
+ }
+ function setRoute(points){
+  routePoints=points?.length>1?points:null;
+  if(map.getSource('drive-route')||map.isStyleLoaded())syncRoute();
+  if(routePoints){const b=new L.LngLatBounds();for(const point of routePoints)b.extend(point);map.fitBounds(b,{padding:48,maxZoom:15,duration:0});}
+ }
+ function setNavPosition(point){
+  if(!point){navMarker?.remove();navMarker=null;return;}
+  if(navMarker){navMarker.setLngLat(point);return;}
+  const element=document.createElement('span');element.className='nav-gps';
+  navMarker=new L.Marker({element}).setLngLat(point).addTo(map);
+ }
+ return {markers,setRoute,setNavPosition};
 }
 
 export async function makeMap(){
@@ -125,7 +187,20 @@ async function makeFallback(){
   for(const [[lon,lat],title,color] of data){pins.push(L.circleMarker([lat,lon],{radius:8,color:'white',weight:2,fillColor:color,fillOpacity:1}).bindTooltip(title).addTo(map));}
   if(data.length===2)map.fitBounds(data.map(x=>[x[0][1],x[0][0]]),{padding:[40,40],maxZoom:14});
   else if(data.length===1)map.setView([data[0][0][1],data[0][0][0]],11);
-  status.textContent=data.length?'Locais marcados. A navegação dentro da app ainda não está disponível.':'Este destino ainda não tem uma posição no mapa. Experimenta escrever coordenadas.';
+  status.textContent=data.length?'Locais marcados.':'Este destino ainda não tem uma posição no mapa. Experimenta escrever coordenadas.';
  }
- return {markers};
+ const flowControl=document.getElementById('show-live-traffic');flowControl.disabled=true;document.getElementById('show-live-incidents').disabled=true;
+ document.getElementById('traffic-status').textContent='Trânsito indisponível na vista compatível';
+ let routeOverlay=null,navPosition=null;
+ function setRoute(points){
+  routeOverlay?.remove();routeOverlay=null;
+  if(points?.length>1){routeOverlay=L.polyline(points.map(([lng,lat])=>[lat,lng]),{color:'#7041ec',weight:6}).addTo(map);map.fitBounds(routeOverlay.getBounds(),{padding:[40,40],maxZoom:15});}
+ }
+ function setNavPosition(point){
+  if(!point){navPosition?.remove();navPosition=null;return;}
+  const ll=[point[1],point[0]];
+  if(navPosition)navPosition.setLatLng(ll);
+  else navPosition=L.circleMarker(ll,{radius:8,color:'white',weight:2,fillColor:'#1669df',fillOpacity:1}).addTo(map);
+ }
+ return {markers,setRoute,setNavPosition};
 }

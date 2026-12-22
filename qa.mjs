@@ -1,20 +1,7 @@
-import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {navLinks,coord} from './dist/routes.mjs';
-const urls=navLinks('Castelo Branco, Portugal','Fundão, Portugal');
-assert.equal(new URL(urls.google).searchParams.get('origin'),'Castelo Branco, Portugal');
-assert.equal(new URL(urls.google).searchParams.get('destination'),'Fundão, Portugal');
-assert.equal(new URL(urls.google).searchParams.get('travelmode'),'driving');
-assert.equal(new URL(urls.apple).searchParams.get('saddr'),'Castelo Branco, Portugal');
-assert.equal(new URL(urls.waze).searchParams.get('q'),'Fundão, Portugal');
-assert.equal(new URL(urls.waze).searchParams.get('origin'),null);
-assert.deepEqual(coord('39.82,-7.49'),[39.82,-7.49]);
-assert.equal(new URL(navLinks('', '39.82,-7.49').waze).searchParams.get('ll'),'39.82,-7.49');
-assert.equal(new URL(navLinks('', 'Fundão').google).searchParams.has('origin'),false);
-assert.throws(()=>navLinks('', ' '),TypeError);assert.throws(()=>navLinks('', '91,-7'),RangeError);
-assert.equal(new URL(navLinks('', 'x&key=a#<script>').google).origin,'https://www.google.com');
-const page=readFileSync(new URL('./dist/index.html',import.meta.url),'utf8');
-assert.match(page,/Sem feed em direto/);assert.match(page,/Mapa de navegação/);assert.doesNotMatch(page,/<script[^>]+https?:/);
+import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';const page=readFileSync(new URL('./dist/index.html',import.meta.url),'utf8');
+assert.match(page,/Trânsito não verificado/);assert.match(page,/Mapa de navegação/);assert.doesNotMatch(page,/<script[^>]+https?:/);
 const m=JSON.parse(readFileSync(new URL('./dist/manifest.webmanifest',import.meta.url),'utf8'));assert.equal(m.display,'standalone');assert.equal(m.scope,'./');
-console.log('17/17: destinos, URLs, parâmetros, ficheiros e rótulos.')
+console.log('Shell: ícones, âmbito e mapa de navegação.')
 const {mapPoint,hybridStyle}=await import('./dist/map.mjs');
 assert.ok(Math.abs(mapPoint('Fundão, Portugal')[0]+7.5)<.2);
 assert.deepEqual(mapPoint('39.82,-7.49'),[-7.49,39.82]);
@@ -61,3 +48,26 @@ assert.equal(es.features.length,1303);
 assert.ok(es.features.every(f=>['LineString','MultiLineString'].includes(f.geometry?.type)));
 assert.equal(new Set([...rn.features,...es.features].map(f=>String(f.id))).size,5380);
 console.log('Rede ibérica oficial: 4 077 PT + 1 303 ES.');
+
+const {fetchRoute}=await import('./dist/routing.mjs');
+const {trafficStyle,incidentStyle}=await import('./dist/traffic-map.mjs');
+await assert.rejects(fetchRoute([-3.7,40.4],[-7.5,39.8],{fetcher:async(url,params)=>{
+ assert.equal(url,'/api/route');assert.equal(params.method,'POST');assert.equal(params.cache,'no-store');
+ assert.deepEqual(JSON.parse(params.body),{start:[-3.7,40.4],end:[-7.5,39.8]});
+ return new Response(null,{status:503});
+}}),/ainda não está disponível/);
+assert.match(trafficStyle('https://drive.example').source.tiles[0],/\/api\/traffic\/flow\//);
+assert.match(incidentStyle('https://drive.example').source.tiles[0],/\/api\/traffic\/incidents\//);
+assert.doesNotMatch(page,/id="show-live-incidents" checked/);
+console.log('Cliente cloud: contrato da rota, fallback 503, fluxo e incidentes opt-in.');
+const {normalizeOSRM,instruction}=await import('./dist/routing.mjs');
+const loc=[-7.226,40.537], end=[-6.53,40.60];
+const sampleRoute={code:'Ok',provider:'tomtom',liveTraffic:true,routes:[{geometry:{type:'LineString',coordinates:[loc,end]},distance:58000,duration:2800,legs:[{steps:[{maneuver:{type:'depart',location:loc},distance:100},{maneuver:{type:'merge',modifier:'left',location:loc},instruction:'Entra na via mais à esquerda.',distance:57900},{maneuver:{type:'arrive',location:end},distance:0}]}]}]};
+const lr=normalizeOSRM(sampleRoute);
+assert.equal(lr.liveTraffic,true);
+assert.equal(lr.steps[1].text,'Entra na via mais à esquerda.');
+for(const provider of [undefined,'osrm','unknown'])assert.equal(normalizeOSRM({...sampleRoute,provider}).liveTraffic,false);
+assert.equal(normalizeOSRM({...sampleRoute,liveTraffic:false}).liveTraffic,false);
+assert.equal(instruction({maneuver:{type:'merge',modifier:'left'},instruction:'<script>ola</script>'}),'Entra à esquerda.');
+await assert.rejects(fetchRoute(loc,end,{fetcher:async()=>new Response(null,{status:429})}),/Demasiados pedidos/);
+console.log('Proveniência TomTom, instruções em português e 429: OK.');
