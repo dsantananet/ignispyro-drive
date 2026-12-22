@@ -12,6 +12,9 @@ import android.os.Looper;
 import org.maplibre.android.style.layers.CircleLayer;
 import org.maplibre.geojson.Point;
 import android.graphics.Color;
+import android.graphics.RectF;
+import org.maplibre.android.style.expressions.Expression;
+import org.maplibre.android.style.sources.VectorSource;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.widget.Button;
@@ -80,6 +83,17 @@ public final class DriveActivity extends Activity {
     private TextView notice;
     private boolean hybrid;
     private boolean styleReady;
+    private static final String TRAFFIC_ID="ignispyro-traffic";
+    private boolean showTraffic;
+    private Button trafficButton;
+    private TextView trafficStatus;
+    private final Runnable trafficRefresh = new Runnable() {
+        @Override public void run(){
+            if(!foreground||!showTraffic)return;
+            updateTrafficStatus();
+            gpsUi.postDelayed(this,2500);
+        }
+    };
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -128,6 +142,16 @@ public final class DriveActivity extends Activity {
         notice.setText("A carregar mapa de Portugal e Espanha…");
         notice.setTextSize(12); notice.setPadding(dp(12),dp(3),dp(12),dp(3));
         root.addView(notice);
+        LinearLayout trafficControls=new LinearLayout(this);
+        trafficControls.setGravity(Gravity.CENTER_VERTICAL);
+        trafficButton=button(trafficControls,"Trânsito",this::toggleTraffic);
+        trafficButton.setEnabled(false);
+        trafficStatus=new TextView(this);
+        trafficStatus.setTextSize(12);
+        trafficStatus.setText("Trânsito desligado • Incidentes sem feed");
+        trafficStatus.setPadding(dp(6),0,dp(9),0);
+        trafficControls.addView(trafficStatus,new LinearLayout.LayoutParams(0,-2,3f));
+        root.addView(trafficControls);
 
         routingStatus = new TextView(this);
         routingStatus.setPadding(dp(12),dp(4),dp(12),dp(4));
@@ -151,13 +175,17 @@ public final class DriveActivity extends Activity {
             styleReady = false;
             hybridButton.setEnabled(false);
             notice.setText("Mapa indisponível. Verifica a ligação à Internet.");
+            trafficButton.setEnabled(false);
         });
         mapView.getMapAsync(ready -> {
             map = ready;
             routeButton.setEnabled(RouteService.isValidBase(BuildConfig.ROUTING_BASE));
             map.addOnMapClickListener(this::mapClick);
             if (saved == null) center(40.0,-5.0,5.0);
-            map.setStyle(new Style.Builder().fromUri(STREET_STYLE), style -> { addOrthophotos(style); drawRoute(style); drawPosition(style); });
+            map.setStyle(new Style.Builder().fromUri(STREET_STYLE), style -> { addOrthophotos(style); drawRoute(style); drawPosition(style);
+                trafficButton.setEnabled(RouteService.isValidBase(BuildConfig.ROUTING_BASE));
+                if(!trafficButton.isEnabled()) trafficStatus.setText("Trânsito indisponível • Incidentes sem feed");
+            });
         });
     }
     private int dp(float px) { return Math.round(px * getResources().getDisplayMetrics().density); }
@@ -180,7 +208,7 @@ public final class DriveActivity extends Activity {
         }
         // If a remote style changes its ordering, prefer streets to a map with unreadable labels.
         if (anchor == null) {
-            notice.setText("Mapa de estrada • Híbrido indisponível • Sem trânsito em tempo real");
+            notice.setText("Mapa de estrada • Híbrido indisponível");
             return;
         }
         TileSet fallback = new TileSet("2.2.0",
@@ -211,9 +239,74 @@ public final class DriveActivity extends Activity {
                 if (layer != null) layer.setProperties((hybrid ? visibility(org.maplibre.android.style.layers.Property.VISIBLE) : visibility(org.maplibre.android.style.layers.Property.NONE)));
             }
             hybridButton.setText(hybrid ? "Estradas" : "Híbrido");
-            notice.setText(hybrid ? "Híbrido • Ortofotos DGT/IGN e fundo EOX • Sem trânsito em tempo real"
-                                  : "Mapa de estrada • Sem trânsito em tempo real");
+            notice.setText(hybrid ? "Híbrido • Ortofotos DGT/IGN e fundo EOX"
+                                  : "Mapa de estrada");
         });
+    }
+    private void toggleTraffic() {
+        if(map==null || !RouteService.isValidBase(BuildConfig.ROUTING_BASE))return;
+        showTraffic=!showTraffic;
+        trafficButton.setText(showTraffic?"Ocultar trânsito":"Trânsito");
+        map.getStyle(style -> {
+            if(showTraffic){
+                TileSet tiles=new TileSet("2.2.0",BuildConfig.ROUTING_BASE.replaceAll("/+$","")+
+                    "/api/traffic/flow/{z}/{x}/{y}.pbf");
+                tiles.setMinZoom(7f); tiles.setMaxZoom(17f);
+                tiles.setAttribution("© TomTom Traffic");
+                style.addSource(new VectorSource(TRAFFIC_ID,tiles));
+                // No data is transparent, never green. Supports SDK camelCase and wire snake_case.
+                String speed="[\"coalesce\",[\"get\",\"relativeSpeed\"],[\"get\",\"relative_speed\"],-1]";
+                String closed="[\"coalesce\",[\"get\",\"roadClosure\"],[\"get\",\"road_closure\"],false]";
+                String color="[\"case\",[\"==\","+closed+",true],\"#111111\","+
+                    "[\"<=\",[\"number\","+speed+",-1],1],[\"step\",[\"number\","+speed+",-1],\"rgba(0,0,0,0)\",0,\"#CB2222\","+
+                    "0.15,\"#E87513\",0.35,\"#D9A700\",0.75,\"#159447\"],\"rgba(0,0,0,0)\"]";
+                LineLayer lines=new LineLayer(TRAFFIC_ID,TRAFFIC_ID).withSourceLayer("Traffic flow")
+                    .withProperties(lineColor(Expression.raw(color)),lineWidth(3.5f));
+                String anchor=null;
+                for(Layer candidate:style.getLayers()){
+                    if("ignispyro-route".equals(candidate.getId()) || "ignispyro-gps".equals(candidate.getId())){
+                        anchor=candidate.getId(); break;
+                    }
+                    if(candidate instanceof org.maplibre.android.style.layers.SymbolLayer &&
+                       (candidate.getId().contains("road")||candidate.getId().contains("place"))){
+                        anchor=candidate.getId(); break;
+                    }
+                }
+                if(anchor==null)style.addLayer(lines); else style.addLayerBelow(lines,anchor);
+            } else {
+                if(style.getLayer(TRAFFIC_ID)!=null)style.removeLayer(TRAFFIC_ID);
+                if(style.getSource(TRAFFIC_ID)!=null)style.removeSource(TRAFFIC_ID);
+            }
+            trafficStatus.setText(showTraffic?"A verificar trânsito • Incidentes sem feed":
+                "Trânsito desligado • Incidentes sem feed");
+            gpsUi.removeCallbacks(trafficRefresh);
+            if(showTraffic)gpsUi.postDelayed(trafficRefresh,700);
+        });
+    }
+    private void updateTrafficStatus(){
+        if(map==null||mapView.getWidth()<=0||mapView.getHeight()<=0)return;
+        if(map.getCameraPosition().zoom<7.0){
+            trafficStatus.setText("Aproxima o mapa para ver trânsito • Incidentes sem feed");
+            return;
+        }
+        try {
+            boolean usable=false;
+            for(Feature f:map.queryRenderedFeatures(new RectF(0,0,mapView.getWidth(),mapView.getHeight()),TRAFFIC_ID)){
+                if(f.properties()==null)continue;
+                for(String p:new String[]{"relativeSpeed","relative_speed","roadClosure","road_closure"}){
+                    com.google.gson.JsonElement value=f.properties().get(p);
+                    if(value==null||!value.isJsonPrimitive())continue;
+                    if(p.startsWith("relative")&&value.getAsJsonPrimitive().isNumber()&&
+                       value.getAsDouble()>=0&&value.getAsDouble()<=1)usable=true;
+                    if(!p.startsWith("relative")&&value.getAsJsonPrimitive().isBoolean()&&value.getAsBoolean())usable=true;
+                }
+                if(usable)break;
+            }
+            trafficStatus.setText(usable?"TomTom: troços com dados • Incidentes sem feed":
+                "Trânsito sem dados ou indisponível nesta vista • Incidentes sem feed");
+        } catch(RuntimeException ignored){
+            trafficStatus.setText("Trânsito indisponível • Incidentes sem feed");
+        }
     }
     private void chooseRoute() {
         clearRoute();
@@ -272,6 +365,8 @@ public final class DriveActivity extends Activity {
                     if (isDestroyed() || request != routeGeneration) return;
                     routingStatus.setText(failure instanceof RouteService.NoRoute
                         ? "Não foi encontrada rota entre estes pontos."
+                        : failure instanceof RouteService.Unavailable && ((RouteService.Unavailable)failure).status==429
+                        ? "Limite temporário de rotas. Tenta mais tarde."
                         : "Não foi possível calcular a rota. Tenta novamente.");
                 });
             }
@@ -394,8 +489,8 @@ public final class DriveActivity extends Activity {
             .setView(scroll).setPositiveButton("Fechar",null).show();
     }
     @Override public void onStart(){ super.onStart(); mapView.onStart(); }
-    @Override public void onResume(){ super.onResume(); foreground=true; mapView.onResume(); }
-    @Override public void onPause(){ foreground=false; if(tracking)stopFollowing("Seguimento em pausa. Toca em Seguir rota para retomar."); mapView.onPause(); super.onPause(); }
+    @Override public void onResume(){ super.onResume(); foreground=true; mapView.onResume(); if(showTraffic)gpsUi.post(trafficRefresh); }
+    @Override public void onPause(){ foreground=false; gpsUi.removeCallbacks(trafficRefresh); if(tracking)stopFollowing("Seguimento em pausa. Toca em Seguir rota para retomar."); mapView.onPause(); super.onPause(); }
     @Override public void onStop(){ mapView.onStop(); super.onStop(); }
     @Override public void onDestroy(){ ++routeGeneration; routes.shutdownNow(); mapView.onDestroy(); super.onDestroy(); }
     @Override public void onLowMemory(){ super.onLowMemory(); mapView.onLowMemory(); }

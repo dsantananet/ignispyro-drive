@@ -3,6 +3,7 @@ package pt.ignispyro.drive;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -16,6 +17,11 @@ import org.json.JSONObject;
 
 final class RouteService {
     static final class NoRoute extends IOException { private static final long serialVersionUID=1L; }
+    static final class Unavailable extends IOException {
+        private static final long serialVersionUID=1L;
+        final int status;
+        Unavailable(int status){ super("HTTP "+status); this.status=status; }
+    }
     static final class Result {
         final String geometry;
         final double distance,duration;
@@ -31,7 +37,8 @@ final class RouteService {
         try {
             URI uri = URI.create(base);
             return "https".equals(uri.getScheme()) && uri.getHost()!=null &&
-                uri.getUserInfo()==null && uri.getQuery()==null && uri.getFragment()==null;
+                uri.getUserInfo()==null && uri.getQuery()==null && uri.getFragment()==null &&
+                (uri.getPath().isEmpty() || "/".equals(uri.getPath()));
         } catch (RuntimeException error) { return false; }
     }
     static boolean inIberia(double lon,double lat) {
@@ -39,15 +46,23 @@ final class RouteService {
     }
     static Result fetch(String base,double lon1,double lat1,double lon2,double lat2) throws Exception {
         if (!isValidBase(base) || !inIberia(lon1,lat1) || !inIberia(lon2,lat2)) throw new IOException("Invalid route request");
-        String path=String.format(Locale.ROOT,"/route/v1/driving/%.6f,%.6f;%.6f,%.6f?overview=full&geometries=geojson&steps=true",
-            lon1,lat1,lon2,lat2);
-        HttpsURLConnection http=(HttpsURLConnection)new URL(base.replaceAll("/+$","")+path).openConnection();
-        http.setConnectTimeout(6000); http.setReadTimeout(9000);
+        String origin=base.replaceAll("/+$","");
+        byte[] body=String.format(Locale.ROOT,"{\"start\":[%.6f,%.6f],\"end\":[%.6f,%.6f]}",
+            lon1,lat1,lon2,lat2).getBytes(StandardCharsets.UTF_8);
+        HttpsURLConnection http=(HttpsURLConnection)new URL(origin+"/api/route").openConnection();
+        http.setConnectTimeout(6000); http.setReadTimeout(13000);
         http.setInstanceFollowRedirects(false);
+        http.setRequestMethod("POST");
+        http.setRequestProperty("Origin",origin);
+        http.setRequestProperty("Content-Type","application/json");
         http.setRequestProperty("Accept","application/json");
+        http.setUseCaches(false);
+        http.setDoOutput(true);
+        http.setFixedLengthStreamingMode(body.length);
         try {
+            try (OutputStream out=http.getOutputStream()) { out.write(body); }
             int status = http.getResponseCode();
-            if (status!=200 && status!=400) throw new IOException("HTTP " + status);
+            if (status!=200 && status!=422) throw new Unavailable(status);
             InputStream response = status==200 ? http.getInputStream() : http.getErrorStream();
             if (response==null) throw new IOException("Empty response");
             try (InputStream input=response; ByteArrayOutputStream output=new ByteArrayOutputStream()) {
@@ -56,7 +71,12 @@ final class RouteService {
                     if(output.size()+n>8_000_000) throw new IOException("Response too large");
                     output.write(buffer,0,n);
                 }
-                return parse(new JSONObject(new String(output.toByteArray(),StandardCharsets.UTF_8)));
+                JSONObject data=new JSONObject(new String(output.toByteArray(),StandardCharsets.UTF_8));
+                if(status==422){
+                    if("Sem itinerário".equals(data.optString("error"))) throw new NoRoute();
+                    throw new Unavailable(status);
+                }
+                return parse(data);
             }
         } finally { http.disconnect(); }
     }
