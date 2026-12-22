@@ -17,7 +17,12 @@ import android.graphics.PointF;
 import android.graphics.Color;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.Paint;
+import android.graphics.drawable.Drawable;
+import android.widget.ArrayAdapter;
+import android.widget.CheckedTextView;
+import android.widget.Toast;
+import android.view.View;
+import android.view.ViewGroup;
 import android.os.Build;
 import org.maplibre.android.camera.CameraPosition;
 import android.graphics.RectF;
@@ -79,6 +84,8 @@ public final class DriveActivity extends Activity {
     private double freeHeading=Double.NaN;
     private final FreeGps freeGps=new FreeGps();
     private static final String[] VEHICLES={"Carro","Mota","Carrinha","Camião"};
+    private static final int[] VEHICLE_ART={R.drawable.vehicle_car,R.drawable.vehicle_motorcycle,
+        R.drawable.vehicle_van,R.drawable.vehicle_truck};
     private static final int GPS_ORIGIN=GpsDispatch.ORIGIN, GPS_FOLLOW=GpsDispatch.ROUTE,
         GPS_REPORT=GpsDispatch.REPORT, GPS_FREE=GpsDispatch.FREE;
     private final GpsPermissionFlow gpsPermission=new GpsPermissionFlow();
@@ -215,7 +222,6 @@ public final class DriveActivity extends Activity {
         trafficControls.addView(trafficStatus,new LinearLayout.LayoutParams(0,-2,3f));
         mapPanel.addView(trafficControls);
         LinearLayout communityControls=new LinearLayout(this);
-        button(communityControls,"Reportar",this::chooseReport);
         communityLiveButton=button(communityControls,"Relatos ao vivo",this::toggleFreeCommunity);
         communityLiveButton.setVisibility(android.view.View.GONE);
         communityStatus=new TextView(this);communityStatus.setTextSize(12);
@@ -247,6 +253,8 @@ public final class DriveActivity extends Activity {
         freeButton=button(freeControls,"Condução livre",this::toggleFree);
         routeButton=button(freeControls,"Navegar",this::chooseRoute);routeButton.setEnabled(false);
         recenterButton=button(freeControls,"Recentrar",this::recenterFree);
+        Button reportButton=button(freeControls,"Reportar",this::chooseReport);
+        reportButton.setMinimumHeight(dp(48));
         button(freeControls,"Menu do mapa",this::toggleMapPanel);
         freeButton.setEnabled(false);recenterButton.setEnabled(false);
         recenterButton.setVisibility(android.view.View.GONE);
@@ -432,7 +440,10 @@ public final class DriveActivity extends Activity {
         return "Relato";
     }
     private void chooseReport(){
-        if(tracking||selecting){setCommunityMessage("Pára a navegação ou termina a seleção da rota antes de reportar.");return;}
+        if(tracking||selecting){
+            String message="Pára em segurança e pausa o GPS ou termina a seleção antes de reportar.";
+            setCommunityMessage(message);Toast.makeText(this,message,Toast.LENGTH_LONG).show();return;
+        }
         if(posting||map==null)return;
         if(!RouteService.isValidBase(BuildConfig.ROUTING_BASE)){setCommunityMessage("Relatos indisponíveis.");return;}
         selectReportPin=false;
@@ -443,7 +454,8 @@ public final class DriveActivity extends Activity {
                 new AlertDialog.Builder(this).setTitle("Onde aconteceu?")
                     .setItems(new String[]{"Usar posição GPS","Tocar no mapa"},(location,j)->{
                         if(j==0){setCommunityMessage("A obter posição GPS…");requestGps(GPS_REPORT);}
-                        else{selectReportPin=true;setCommunityMessage("Toca no mapa para marcar o relato.");}
+                        else{selectReportPin=true;setCommunityMessage("Toca no mapa para marcar o relato.");
+                            Toast.makeText(this,"Toca no mapa para marcar o relato.",Toast.LENGTH_LONG).show();}
                     }).setNegativeButton("Cancelar",null).show();
             }).setNegativeButton("Cancelar",null).show();
     }
@@ -494,13 +506,16 @@ public final class DriveActivity extends Activity {
                     reports.add(r);
                     if(map!=null)map.getStyle(this::drawCommunity);
                     setCommunityMessage("Enviado · por confirmar · até 60 min");
+                    if(foreground)Toast.makeText(this,"Enviado. Relato por confirmar.",Toast.LENGTH_LONG).show();
                     gpsUi.removeCallbacks(reportsTick);gpsUi.postDelayed(reportsTick,6000);
                 });
             }catch(Exception e){
                 runOnUiThread(()->{ if(isDestroyed())return;posting=false;
                     int status=e instanceof CommunityService.ApiError?((CommunityService.ApiError)e).status:0;
-                    setCommunityMessage(status==429?"Limite temporário. Tenta mais tarde.":
-                        status==422?"Ponto ou tipo de relato não aceite.":"Não foi possível enviar. Tenta mais tarde.");
+                    String message=status==429?"Limite temporário. Tenta mais tarde.":
+                        status==422?"Ponto ou tipo de relato não aceite.":"Não foi possível enviar. Tenta mais tarde.";
+                    setCommunityMessage(message);
+                    if(foreground)Toast.makeText(this,message,Toast.LENGTH_LONG).show();
                 });
             }
         });
@@ -858,6 +873,8 @@ public final class DriveActivity extends Activity {
         gpsUi.postDelayed(gpsTimeout,Math.max(1,8500-(nowMs-fixMs)));
         boolean firstFix=fix==null;
         fix=position;
+        freeHeading=FreeGps.heading(location.hasSpeed()?location.getSpeed():Double.NaN,
+            location.hasBearing()?location.getBearing():Double.NaN,headingAccuracy(location));
         map.getStyle(this::drawPosition);
         if(firstFix && step>=0 && map.getCameraPosition().zoom<13.0)
             map.moveCamera(CameraUpdateFactory.newLatLngZoom(new LatLng(position.lat,position.lon),13.0));
@@ -958,8 +975,23 @@ public final class DriveActivity extends Activity {
         map.moveCamera(CameraUpdateFactory.newCameraPosition(next.build()));
     }
     private void chooseVehicle(){
+        ArrayAdapter<String> rows=new ArrayAdapter<String>(this,android.R.layout.select_dialog_singlechoice,VEHICLES){
+            @Override public View getView(int index,View recycled,ViewGroup parent){
+                View row=super.getView(index,recycled,parent);
+                if(row instanceof CheckedTextView){
+                    Drawable art=getDrawable(VEHICLE_ART[index]);
+                    if(art!=null){
+                        art.setBounds(0,0,dp(34),dp(34));
+                        ((CheckedTextView)row).setCompoundDrawablesRelative(art,null,null,null);
+                        ((CheckedTextView)row).setCompoundDrawablePadding(dp(12));
+                        row.setMinimumHeight(dp(52));
+                    }
+                }
+                return row;
+            }
+        };
         new AlertDialog.Builder(this).setTitle("Veículo no mapa (só ícone)")
-            .setSingleChoiceItems(VEHICLES,vehicle,(dialog,index)->{
+            .setSingleChoiceItems(rows,vehicle,(dialog,index)->{
                 vehicle=index;vehicleButton.setText("Veículo: "+VEHICLES[vehicle]);
                 getPreferences(MODE_PRIVATE).edit().putInt("vehicle",vehicle).apply();
                 if(map!=null)map.getStyle(this::drawPosition);
@@ -967,21 +999,9 @@ public final class DriveActivity extends Activity {
             }).setNegativeButton("Fechar",null).show();
     }
     private Bitmap vehicleIcon(int type){
-        Bitmap icon=Bitmap.createBitmap(52,52,Bitmap.Config.ARGB_8888);
-        Canvas c=new Canvas(icon);Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setColor(Color.WHITE);c.drawCircle(26,26,24,paint);
-        paint.setColor(Color.rgb(13,71,140));c.drawCircle(26,26,21,paint);
-        paint.setColor(Color.WHITE);
-        if(type==1){
-            c.drawRoundRect(23,13,29,25,3,3,paint);c.drawRoundRect(23,28,29,39,3,3,paint);
-            c.drawRoundRect(19,22,33,30,3,3,paint);
-        }else if(type==3){
-            c.drawRoundRect(16,12,36,23,3,3,paint);c.drawRoundRect(15,25,37,40,2,2,paint);
-        }else{
-            float top=type==2?11:14,bottom=type==2?41:38;
-            c.drawRoundRect(16,top,36,bottom,5,5,paint);
-            paint.setColor(Color.rgb(13,71,140));c.drawRoundRect(19,top+5,33,top+11,2,2,paint);
-        }
+        Bitmap icon=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888);
+        Drawable art=getDrawable(VEHICLE_ART[type]);
+        if(art!=null){art.setBounds(0,0,64,64);art.draw(new Canvas(icon));}
         return icon;
     }
     private void drawPosition(Style style) {
@@ -998,13 +1018,19 @@ public final class DriveActivity extends Activity {
                 circleStrokeColor("#FFFFFF"),circleStrokeWidth(3f)));
         } else source.setGeoJson(feature);
         String vehicleId=id+"-vehicle";
-        if(freeTracking){
+        if(tracking){
             for(int index=0;index<VEHICLES.length;index++)if(style.getImage("drive-vehicle-"+index)==null)
                 style.addImage("drive-vehicle-"+index,vehicleIcon(index));
             Layer marker=style.getLayer(vehicleId);
+            boolean oriented=!Double.isNaN(freeHeading);
+            org.maplibre.android.style.layers.PropertyValue<String> alignment=oriented
+                ?iconRotationAlignment(org.maplibre.android.style.layers.Property.ICON_ROTATION_ALIGNMENT_MAP)
+                :iconRotationAlignment(org.maplibre.android.style.layers.Property.ICON_ROTATION_ALIGNMENT_VIEWPORT);
             if(marker==null)style.addLayer(new SymbolLayer(vehicleId,id).withProperties(
-                iconImage("drive-vehicle-"+vehicle),iconSize(0.9f),iconAllowOverlap(true),iconIgnorePlacement(true)));
-            else marker.setProperties(iconImage("drive-vehicle-"+vehicle));
+                iconImage("drive-vehicle-"+vehicle),iconSize(0.56f),iconAllowOverlap(true),iconIgnorePlacement(true),
+                alignment,iconRotate(oriented?(float)freeHeading:0f)));
+            else marker.setProperties(iconImage("drive-vehicle-"+vehicle),alignment,
+                iconRotate(oriented?(float)freeHeading:0f));
         }else if(style.getLayer(vehicleId)!=null)style.removeLayer(vehicleId);
     }
     private void showSteps() {
