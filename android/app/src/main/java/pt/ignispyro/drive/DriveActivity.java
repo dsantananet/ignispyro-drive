@@ -1647,23 +1647,33 @@ public final class DriveActivity extends Activity {
             slots[i]=old==null?base:base+" · "+old.name;
         }
         new AlertDialog.Builder(this).setTitle(en?"Save point on this phone":"Guardar ponto neste telemóvel")
-            .setItems(slots,(dialog,slot)->{
-                FavoriteBook.Place old=favorites.get(slot);
-                Runnable save=()->{
-                    if(!canChooseMapPoint())return;
-                    String label=old==null?(slot<2||name==null||name.length()>40?slots[slot]:name):old.name;
-                    if(favorites.put(slot,label,p.lon,p.lat)){
-                        saveFavorite(slot);selectedSearchPoint=null;selectedSearchLabel=null;map.getStyle(this::drawSearchPin);
-                        voiceToast(en?"Favourite saved":"Favorito guardado");
-                    }
-                };
-                if(old==null)save.run();
-                else new AlertDialog.Builder(this).setTitle(en?"Replace this favourite's location?":"Substituir o ponto deste favorito?")
-                    .setMessage(old.name).setNegativeButton(en?"Cancel":"Cancelar",null)
-                    .setPositiveButton(en?"Replace":"Substituir",(d,w)->save.run()).show();
-            }).setNegativeButton(en?"Cancel":"Cancelar",null).show();
+            .setItems(slots,(dialog,slot)->editPinnedFavorite(p,name,slot,en))
+            .setNegativeButton(en?"Cancel":"Cancelar",null).show();
     }
-
+    private void editPinnedFavorite(SearchPoint p,String name,int slot,boolean en){
+        if(!canChooseMapPoint())return;
+        FavoriteBook.Place old=favorites.get(slot);
+        String slotName=en?(slot==0?"Home":slot==1?"Work":"Place "+(slot-1)):FavoriteBook.slotLabel(slot);
+        String clean=FavoriteBook.name(name);
+        String defaultName=old!=null?old.name:(slot<2||clean.isEmpty()||clean.length()>40?slotName:clean);
+        EditText field=new EditText(this);
+        field.setSingleLine(true);field.setHint(en?"Favourite name":"Nome do favorito");
+        field.setContentDescription(en?"Favourite name":"Nome do favorito");
+        field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});
+        field.setText(defaultName);
+        String note=old==null?(en?"Stored only on this phone.":"Guardado só neste telemóvel."):
+            (en?"This replaces the previous point in this slot.":"O ponto anterior deste favorito será substituído.");
+        AlertDialog confirm=new AlertDialog.Builder(this).setTitle(slotName).setMessage(note).setView(field)
+            .setNegativeButton(en?"Cancel":"Cancelar",null).setPositiveButton(en?"Save":"Guardar",null).create();
+        confirm.setOnShowListener(dialog->confirm.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!canChooseMapPoint())return;
+            String label=FavoriteBook.name(field.getText().toString());
+            if(!favorites.put(slot,label,p.lon,p.lat)){field.setError(en?"Enter a name":"Escreve um nome");return;}
+            saveFavorite(slot);selectedSearchPoint=null;selectedSearchLabel=null;map.getStyle(this::drawSearchPin);
+            confirm.dismiss();voiceToast(en?"Favourite saved":"Favorito guardado");
+        }));
+        confirm.show();
+    }
     private void searchAddressResults(String query,boolean en){
         ArrayList<LocalitySearch.Hit> offline=readLocalities(query);
         if(offline.isEmpty()){requestAddress(query,en);return;}
