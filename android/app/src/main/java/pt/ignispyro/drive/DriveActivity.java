@@ -128,6 +128,7 @@ public final class DriveActivity extends Activity {
     private static final String PRIVATE_POI="ignispyro-private-poi";
     private ImageButton accountHeader;
     private AccountProfile accountProfile;
+    private int cloudAvatar=AvatarSyncService.NONE;
     private final AccountMapState accountMap=new AccountMapState();
     private final Runnable expireAccountMap=this::hideAccountMap;
     private static final String ACCOUNT_FAVORITES="ignispyro-account-favorites";
@@ -347,6 +348,10 @@ public final class DriveActivity extends Activity {
                 }
                 @Override public void hideAccountPins(){hideAccountMap();}
                 @Override public int avatarChoice(){return avatarStyle();}
+                @Override public void showAccountAvatar(long epoch,int choice){
+                    if(accountMap.generation()!=epoch||!accountMap.active(nowAccount()))return;
+                    cloudAvatar=choice;updateAccountHeader();
+                }
                 @Override public void setAvatarChoice(int choice){
                     getPreferences(MODE_PRIVATE).edit().putInt("avatar-style",DriveAvatar.choice(choice)).apply();
                     updateAccountHeader();
@@ -1587,6 +1592,7 @@ public final class DriveActivity extends Activity {
     }
     private long nowAccount(){return System.currentTimeMillis()/1000;}
     private void showAccountSession(long epoch,long expiry){
+        cloudAvatar=AvatarSyncService.NONE;
         accountMap.start(epoch,expiry);
         updateAccountHeader();
         gpsUi.removeCallbacks(expireAccountMap);
@@ -1595,7 +1601,7 @@ public final class DriveActivity extends Activity {
     }
     private void hideAccountMap(){
         gpsUi.removeCallbacks(expireAccountMap);
-        accountMap.clear();accountProfile=null;updateAccountHeader();
+        accountMap.clear();accountProfile=null;cloudAvatar=AvatarSyncService.NONE;updateAccountHeader();
         if(map!=null&&!isDestroyed())map.getStyle(this::drawAccountMarkers);
     }
     private int avatarStyle(){return DriveAvatar.choice(getPreferences(MODE_PRIVATE).getInt("avatar-style",0));}
@@ -1604,7 +1610,7 @@ public final class DriveActivity extends Activity {
         boolean active=accountMap.active(nowAccount());
         accountHeader.setImageResource(active?R.drawable.drive_account_active:R.drawable.drive_account);
         AccountProfile profile=active?accountProfile:null;
-        if(active)accountHeader.setImageBitmap(DriveAvatar.draw(dp(34),avatarStyle(),true));
+        if(active)accountHeader.setImageBitmap(DriveAvatar.draw(dp(34),cloudAvatar==AvatarSyncService.NONE?avatarStyle():cloudAvatar,true));
         String identity=profile!=null&&!profile.name.isEmpty()?": "+profile.name:"";
         accountHeader.setContentDescription(active?(incidentEnglish()?"Google Account, signed in":"Conta Google, sessão iniciada")+identity:
             (incidentEnglish()?"Google Account, sign-in options":"Conta Google, opções de início de sessão"));

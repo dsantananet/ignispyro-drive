@@ -15,6 +15,8 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
     private final AccountFavoriteHost host;
     private final GoogleAccountController account;
     private final ExecutorService io=Executors.newSingleThreadExecutor();
+    private final ExecutorService avatarIo=Executors.newSingleThreadExecutor();
+    private final AvatarSessionState avatarState=new AvatarSessionState();
     private final Handler main=new Handler(Looper.getMainLooper());
     private long epoch;
     private AlertDialog profileDialog;
@@ -56,7 +58,7 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
         if(!usable()||busy)return;
         boolean authenticated=account.approvedSession(epoch,true)!=null;
         if(!authenticated){
-            epoch=0;reviewed=null;merge=null;clearProfileUi();host.hideAccountPins();
+            epoch=0;reviewed=null;merge=null;avatarState.clear();clearProfileUi();host.hideAccountPins();
             new AlertDialog.Builder(activity).setTitle((BuildConfig.DRIVE_GOOGLE_QA?tr("Favoritos de conta · teste","Account favourites · test"):tr("Favoritos da conta Google","Google Account favourites")))
                 .setMessage(tr("Os favoritos deste aparelho permanecem locais. A conta Google é usada só para iniciar sessão. Não acedemos ao Gmail ou Google Drive.",
                     "This device’s favourites stay local. Your Google account is only used to sign in. Gmail and Google Drive are not accessed."))
@@ -106,9 +108,9 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
         android.widget.LinearLayout box=new android.widget.LinearLayout(activity);
         box.setOrientation(android.widget.LinearLayout.VERTICAL);box.setPadding(dp(16),dp(10),dp(16),dp(8));
         android.widget.TextView hint=new android.widget.TextView(activity);
-        hint.setText(tr("O avatar escolhido fica só neste dispositivo. Não altera a tua conta Google.",
-            "The avatar choice stays on this device. It does not change your Google account."));box.addView(hint);
-        int selected=host.avatarChoice();
+        hint.setText(tr("O estilo da conta pode aparecer no telemóvel e na web. Só enviamos o estilo escolhido; não enviamos foto, nome ou email.",
+            "The account style can appear here and on the web. Only the chosen style is sent, not your photo, name or email."));box.addView(hint);
+        int selected=avatarState.visible(stamp,host.avatarChoice());
         for(int row=0;row<2;row++){
             android.widget.LinearLayout line=new android.widget.LinearLayout(activity);line.setOrientation(android.widget.LinearLayout.HORIZONTAL);
             for(int col=0;col<3;col++){
@@ -126,7 +128,7 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
                 tile.setFocusable(true);tile.setContentDescription(choice==selected?label+", "+tr("selecionado","selected"):label);
                 tile.setOnClickListener(v->{
                     if(!currentCloud(stamp)){closeProfileDialog();return;}
-                    host.setAvatarChoice(choice);closeProfileDialog();options();
+                    confirmAvatar(stamp,choice,label);
                 });
                 line.addView(tile,new android.widget.LinearLayout.LayoutParams(0,dp(88),1));
             }
@@ -135,6 +137,44 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
         closeProfileDialog();
         profileDialog=new AlertDialog.Builder(activity).setTitle(tr("Escolher avatar","Choose avatar")).setView(box)
             .setNegativeButton(tr("Fechar","Close"),null).show();
+    }
+    private void confirmAvatar(long stamp,int choice,String label){
+        if(!currentCloud(stamp))return;
+        closeProfileDialog();
+        profileDialog=new AlertDialog.Builder(activity).setTitle(label)
+            .setMessage(tr("Guardar o estilo na conta IGNISPYRO para o partilhares entre dispositivos, ou escolher um estilo de recurso só neste aparelho?",
+                "Save this style in your IGNISPYRO account to use across devices, or set a fallback style on this device only?"))
+            .setPositiveButton(tr("Guardar na conta","Save to account"),(d,w)->{
+                if(currentCloud(stamp))syncAvatar(stamp,choice);
+            })
+            .setNeutralButton(tr("Só neste aparelho","This device only"),(d,w)->{
+                if(!currentCloud(stamp))return;
+                host.setAvatarChoice(choice);
+                note("Estilo de recurso local guardado. O estilo da conta não foi alterado.",
+                    "Local fallback saved. The account style was not changed.");
+            }).setNegativeButton(tr("Cancelar","Cancel"),null).show();
+    }
+    private void syncAvatar(long stamp,Integer selected){
+        var auth=account.approvedSession(stamp,true);
+        if(auth==null||closed)return;
+        long request=avatarState.next(stamp);if(request==0)return;
+        avatarIo.execute(()->{
+            if(!avatarState.current(stamp,request))return;
+            try{
+                int value=selected==null?AvatarSyncService.read(base(),auth.token):AvatarSyncService.write(base(),auth.token,selected);
+                main.post(()->{
+                    if(closed||account.approvedSession(stamp,true)==null||!avatarState.accept(stamp,request,value))return;
+                    host.showAccountAvatar(stamp,value);
+                    if(selected!=null)note("Avatar guardado na conta.","Avatar saved to the account.");
+                });
+            }catch(Exception failure){
+                main.post(()->{
+                    if(closed||account.approvedSession(stamp,true)==null||!avatarState.current(stamp,request))return;
+                    if(selected!=null)note("Sincronização do avatar indisponível. Nada foi confirmado na conta; podes escolher um estilo só neste aparelho.",
+                        "Avatar sync unavailable. No account change was confirmed; you can choose a local fallback.");
+                });
+            }
+        });
     }
     private void showProfileDetails(){
         if(!currentCloud(epoch))return;
@@ -152,7 +192,7 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
             long stamp=epoch;
             details.setPositiveButton(tr("Atualizar perfil da conta","Refresh account profile"),(d,w)->{
                 if(!currentCloud(stamp))return;
-                ++operation;busy=true;epoch=0;reviewed=null;merge=null;clearProfileUi();host.hideAccountPins();
+                ++operation;busy=true;epoch=0;reviewed=null;merge=null;avatarState.clear();clearProfileUi();host.hideAccountPins();
                 account.signIn(this);
             });
         }
@@ -164,15 +204,17 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
         GoogleSessionService.Session session=account.approvedSession(epoch,true);
         clearProfileUi();
         if(session!=null){
+            avatarState.start(epoch);
             host.accountSession(epoch,session.expiry,account.profile(epoch));
-            profileExpiry=()->{account.expireProfile(sessionEpoch);closeProfileDialog();};
+            syncAvatar(epoch,null);
+            profileExpiry=()->{account.expireProfile(sessionEpoch);avatarState.clear();closeProfileDialog();};
             main.postDelayed(profileExpiry,Math.max(1L,(session.expiry-System.currentTimeMillis()/1000)*1000L+250L));
         }
         if(usable())options();
     }
     @Override public void localOnly(boolean cancelled){
         if(closed)return;
-        boolean fromRestore=restoring;restoring=false;busy=false;epoch=0;reviewed=null;merge=null;clearProfileUi();host.hideAccountPins();
+        boolean fromRestore=restoring;restoring=false;busy=false;epoch=0;reviewed=null;merge=null;avatarState.clear();clearProfileUi();host.hideAccountPins();
         if(!usable())return;
         if(cancelled){note("Início de sessão cancelado; os favoritos continuam locais.","Sign-in cancelled; favourites stay local.");return;}
         if(!fromRestore){note("Não foi possível iniciar sessão. A sincronização pode ainda estar desligada; os favoritos continuam locais.",
@@ -181,7 +223,7 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
     }
     @Override public void failed(boolean cancelled,String code){
         if(closed)return;
-        restoring=false;busy=false;epoch=0;reviewed=null;merge=null;clearProfileUi();host.hideAccountPins();
+        restoring=false;busy=false;epoch=0;reviewed=null;merge=null;avatarState.clear();clearProfileUi();host.hideAccountPins();
         if(!usable())return;
         if(cancelled){note("Início de sessão cancelado; os favoritos continuam locais.","Sign-in cancelled; favourites stay local.");return;}
         if(!BuildConfig.DRIVE_GOOGLE_QA){note("Não foi possível iniciar sessão. Os favoritos locais mantêm-se.","Could not sign in. Local favourites are unchanged.");return;}
@@ -197,7 +239,7 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
     }
     private void logout(){
         if(!usable()||busy)return;
-        ++operation;busy=true;epoch=0;reviewed=null;merge=null;clearProfileUi();host.hideAccountPins();account.signOut(this);
+        ++operation;busy=true;epoch=0;reviewed=null;merge=null;avatarState.clear();clearProfileUi();host.hideAccountPins();account.signOut(this);
     }
     private FavoriteBook localForReview(){
         return BuildConfig.DRIVE_GOOGLE_QA?FavoriteQaFixtures.book(scenario):host.copyLocalForExplicitImport();
@@ -258,7 +300,7 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
             merge=null;reviewed=null;
             note("A conta mudou noutro dispositivo. Consulta e revê de novo; não substituímos nada.","The account changed elsewhere. Review it again; nothing was overwritten.");
         }else if(code==401||code==403){
-            epoch=0;reviewed=null;merge=null;clearProfileUi();host.hideAccountPins();
+            epoch=0;reviewed=null;merge=null;avatarState.clear();clearProfileUi();host.hideAccountPins();
             note("A sessão já não permite sincronizar. Entra novamente.","This session can no longer sync. Sign in again.");
         }else if(code==404){
             note("A sincronização ainda não está ativa. Os favoritos locais mantêm-se.","Sync is not active yet. Device favourites were kept.");
@@ -390,6 +432,6 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
             }).setNegativeButton(tr("Cancelar","Cancel"),null).show();
     }
     @Override public void close(){
-        closed=true;++operation;epoch=0;clearProfileUi();account.close();io.shutdownNow();reviewed=null;merge=null;
+        closed=true;++operation;epoch=0;avatarState.clear();clearProfileUi();account.close();io.shutdownNow();avatarIo.shutdownNow();reviewed=null;merge=null;
     }
 }

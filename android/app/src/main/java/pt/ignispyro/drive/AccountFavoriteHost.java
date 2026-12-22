@@ -10,4 +10,5 @@ interface AccountFavoriteHost {
     void hideAccountPins();
     int avatarChoice();
     void setAvatarChoice(int choice);
+    void showAccountAvatar(long epoch,int choice);
 }
