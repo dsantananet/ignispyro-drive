@@ -11,6 +11,9 @@ import android.os.Handler;
 import android.os.Looper;
 import org.maplibre.android.style.layers.CircleLayer;
 import org.maplibre.geojson.Point;
+import org.maplibre.geojson.FeatureCollection;
+import org.maplibre.android.style.layers.SymbolLayer;
+import android.graphics.PointF;
 import android.graphics.Color;
 import android.graphics.RectF;
 import org.maplibre.android.style.expressions.Expression;
@@ -64,7 +67,7 @@ public final class DriveActivity extends Activity {
     private LinearLayout destinationControls;
     private static final int GPS_PERMISSION=482;
     private boolean foreground, tracking, findingOrigin;
-    private static final int GPS_ORIGIN=1, GPS_FOLLOW=2;
+    private static final int GPS_ORIGIN=1, GPS_FOLLOW=2, GPS_REPORT=3;
     private int pendingGps;
     private final Runnable originTimeout=()->{ if(findingOrigin)stopFindingOrigin("GPS não localizado. Toca na partida no mapa."); };
     private Progress gpsProgress;
@@ -107,6 +110,26 @@ public final class DriveActivity extends Activity {
             updateTrafficStatus();
             gpsUi.postDelayed(this,2500);
         }
+    };
+
+    private static final String COMMUNITY="ignispyro-community";
+    private static final String[] REPORT_TYPES={"accident","jam","hazard","closure"};
+    private static final String[] REPORT_NAMES={"Acidente","Engarrafamento","Obstáculo","Corte de estrada"};
+    private final ExecutorService communityIo=Executors.newSingleThreadExecutor();
+    private java.util.List<CommunityService.Report> reports=new ArrayList<>();
+    private boolean selectReportPin, posting, reading;
+    private String reportType;
+    private LocationManager reportGps;
+    private TextView communityStatus;
+    private final Runnable reportsTick=new Runnable(){
+        @Override public void run(){if(!foreground)return;refreshReports();gpsUi.postDelayed(this,30000);}
+    };
+    private final Runnable reportGpsTimeout=()->{ stopReportGps(); setCommunityMessage("GPS sem posição precisa. Usa um ponto no mapa."); };
+    private final LocationListener reportLocation=new LocationListener(){
+        @Override public void onLocationChanged(Location location){acceptReportGps(location);}
+        @Override public void onProviderEnabled(String provider){}
+        @Override public void onProviderDisabled(String provider){reportGpsTimeout.run();}
+        @Override public void onStatusChanged(String provider,int status,Bundle extras){}
     };
 
     @Override public void onCreate(Bundle saved) {
@@ -167,6 +190,12 @@ public final class DriveActivity extends Activity {
         trafficStatus.setPadding(dp(6),0,dp(9),0);
         trafficControls.addView(trafficStatus,new LinearLayout.LayoutParams(0,-2,3f));
         root.addView(trafficControls);
+        LinearLayout communityControls=new LinearLayout(this);
+        button(communityControls,"Reportar",this::chooseReport);
+        communityStatus=new TextView(this);communityStatus.setTextSize(12);
+        communityStatus.setText("Relatos comunitários por confirmar");
+        communityControls.addView(communityStatus,new LinearLayout.LayoutParams(0,-2,3f));
+        root.addView(communityControls);
 
         routingStatus = new TextView(this);
         routingStatus.setPadding(dp(12),dp(4),dp(12),dp(4));
@@ -199,12 +228,15 @@ public final class DriveActivity extends Activity {
         mapView.getMapAsync(ready -> {
             map = ready;
             routeButton.setEnabled(RouteService.isValidBase(BuildConfig.ROUTING_BASE));
+            map.addOnCameraIdleListener(()->{if(!tracking&&foreground){gpsUi.removeCallbacks(reportsTick);gpsUi.postDelayed(reportsTick,1000);}});
             map.addOnMapClickListener(this::mapClick);
             if (saved == null) center(39.9,-6.8,7.4);
             map.setStyle(new Style.Builder().fromUri(STREET_STYLE), style -> { addOrthophotos(style); drawRoute(style); drawPosition(style);
                 trafficButton.setEnabled(RouteService.isValidBase(BuildConfig.ROUTING_BASE));
                 if(!trafficButton.isEnabled()) trafficStatus.setText("Trânsito indisponível");
                 else applyTraffic(style);
+                drawCommunity(style);
+                if(foreground){gpsUi.removeCallbacks(reportsTick);gpsUi.post(reportsTick);}
             });
         });
     }
@@ -349,7 +381,154 @@ public final class DriveActivity extends Activity {
             trafficStatus.setText("Trânsito indisponível");
         }
     }
+    private void setCommunityMessage(String message){if(communityStatus!=null)communityStatus.setText(message);}
+    private static String reportName(String type){
+        for(int i=0;i<REPORT_TYPES.length;i++)if(REPORT_TYPES[i].equals(type))return REPORT_NAMES[i];
+        return "Relato";
+    }
+    private void chooseReport(){
+        if(tracking||selecting){setCommunityMessage("Pára a navegação ou termina a seleção da rota antes de reportar.");return;}
+        if(posting||map==null)return;
+        if(!RouteService.isValidBase(BuildConfig.ROUTING_BASE)){setCommunityMessage("Relatos indisponíveis.");return;}
+        selectReportPin=false;
+        stopReportGps();
+        new AlertDialog.Builder(this).setTitle("Reportar só com o veículo parado")
+            .setItems(REPORT_NAMES,(dialog,i)->{
+                reportType=REPORT_TYPES[i];
+                new AlertDialog.Builder(this).setTitle("Onde aconteceu?")
+                    .setItems(new String[]{"Usar posição GPS","Tocar no mapa"},(location,j)->{
+                        if(j==0){setCommunityMessage("A obter posição GPS…");requestGps(GPS_REPORT);}
+                        else{selectReportPin=true;setCommunityMessage("Toca no mapa para marcar o relato.");}
+                    }).setNegativeButton("Cancelar",null).show();
+            }).setNegativeButton("Cancelar",null).show();
+    }
+    private void startReportGps(){
+        reportGps=(LocationManager)getSystemService(LOCATION_SERVICE);
+        try{
+            if(reportGps==null||!reportGps.isProviderEnabled(LocationManager.GPS_PROVIDER)){reportGpsTimeout.run();return;}
+            Location recent=reportGps.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+            if(recent!=null && acceptReportGps(recent))return;
+            reportGps.requestLocationUpdates(LocationManager.GPS_PROVIDER,1000,0f,reportLocation);
+            gpsUi.postDelayed(reportGpsTimeout,12000);
+        }catch(SecurityException|IllegalArgumentException ex){reportGpsTimeout.run();}
+    }
+    private boolean acceptReportGps(Location location){
+        long age=SystemClock.elapsedRealtime()-location.getElapsedRealtimeNanos()/1_000_000;
+        if(!foreground||reportGps==null||tracking||age<0||age>8000||!location.hasAccuracy()||
+            !(location.getAccuracy()>0&&location.getAccuracy()<=30))return false;
+        stopReportGps();
+        if(location.hasSpeed()&&location.getSpeed()>1.5f){
+            setCommunityMessage("Só é possível reportar com o veículo parado.");return true;
+        }
+        confirmReport(location.getLongitude(),location.getLatitude());
+        return true;
+    }
+    private void stopReportGps(){
+        gpsUi.removeCallbacks(reportGpsTimeout);
+        if(reportGps!=null){try{reportGps.removeUpdates(reportLocation);}catch(SecurityException ignored){}reportGps=null;}
+    }
+    private void confirmReport(double lon,double lat){
+        if(!foreground||tracking||posting||reportType==null)return;
+        if(!CommunityService.covered(lon,lat)){setCommunityMessage("Ponto fora da zona de relatos.");return;}
+        String type=reportType;
+        String pos=String.format(Locale.ROOT,"%.4f, %.4f",lat,lon);
+        new AlertDialog.Builder(this).setTitle("Confirmar "+reportName(type).toLowerCase(Locale.ROOT))
+            .setMessage("Ponto: "+pos+"\n\nEnvia apenas um tipo de ocorrência e um ponto, sem nome ou conta. Fica público por confirmar até 60 minutos. Envia apenas se estiveres parado.")
+            .setPositiveButton("Estou parado: enviar",(d,w)->{
+                if(foreground&&!tracking&&!posting)postReport(type,lon,lat);
+            }).setNegativeButton("Cancelar",null).show();
+    }
+    private void postReport(String type,double lon,double lat){
+        posting=true;setCommunityMessage("A enviar relato…");
+        communityIo.submit(()->{
+            try{
+                CommunityService.Report r=CommunityService.submit(BuildConfig.ROUTING_BASE,type,lon,lat);
+                runOnUiThread(()->{
+                    if(isDestroyed())return;posting=false;
+                    for(int i=reports.size()-1;i>=0;i--)if(reports.get(i).id.equals(r.id))reports.remove(i);
+                    reports.add(r);
+                    if(map!=null)map.getStyle(this::drawCommunity);
+                    setCommunityMessage("Enviado · por confirmar · até 60 min");
+                    gpsUi.removeCallbacks(reportsTick);gpsUi.postDelayed(reportsTick,6000);
+                });
+            }catch(Exception e){
+                runOnUiThread(()->{ if(isDestroyed())return;posting=false;
+                    int status=e instanceof CommunityService.ApiError?((CommunityService.ApiError)e).status:0;
+                    setCommunityMessage(status==429?"Limite temporário. Tenta mais tarde.":
+                        status==422?"Ponto ou tipo de relato não aceite.":"Não foi possível enviar. Tenta mais tarde.");
+                });
+            }
+        });
+    }
+    private void refreshReports(){
+        if(map==null||!foreground||reading||posting||!RouteService.isValidBase(BuildConfig.ROUTING_BASE))return;
+        map.getStyle(this::drawCommunity);
+        LatLng center=map.getCameraPosition().target;
+        if(center==null||!CommunityService.covered(center.getLongitude(),center.getLatitude())||map.getCameraPosition().zoom<7.0){
+            setCommunityMessage("Aproxima o mapa para ver relatos por confirmar.");
+            return;
+        }
+        LatLng top=map.getProjection().fromScreenLocation(new PointF(0,0));
+        LatLng bottom=map.getProjection().fromScreenLocation(new PointF(mapView.getWidth(),mapView.getHeight()));
+        double dx=Math.min(1.0,Math.max(0.02,Math.abs(top.getLongitude()-bottom.getLongitude())/2));
+        double dy=Math.min(1.0,Math.max(0.02,Math.abs(top.getLatitude()-bottom.getLatitude())/2));
+        double w=Math.max(-32,center.getLongitude()-dx), e=Math.min(5,center.getLongitude()+dx);
+        double south=Math.max(27,center.getLatitude()-dy), north=Math.min(45,center.getLatitude()+dy);
+        reading=true;
+        communityIo.submit(()->{
+            try{
+                java.util.List<CommunityService.Report> result=CommunityService.fetch(BuildConfig.ROUTING_BASE,w,south,e,north,System.currentTimeMillis());
+                runOnUiThread(()->{if(isDestroyed())return;reading=false;if(!foreground)return;
+                    reports=result;
+                    map.getStyle(this::drawCommunity);
+                    if(!posting&&!selectReportPin)setCommunityMessage(result.isEmpty()?"Sem relatos nesta vista":
+                        "Relatos comunitários por confirmar");
+                });
+            }catch(Exception e1){
+                runOnUiThread(()->{if(isDestroyed())return;reading=false;if(!foreground)return;
+                    map.getStyle(this::drawCommunity);
+                    if(!posting&&!selectReportPin)setCommunityMessage("Relatos indisponíveis nesta vista");
+                });
+            }
+        });
+    }
+    private void drawCommunity(Style style){
+        long now=System.currentTimeMillis();
+        ArrayList<Feature> data=new ArrayList<>();
+        for(CommunityService.Report r:reports)if(r.expires>now){
+            Feature f=Feature.fromGeometry(Point.fromLngLat(r.lon,r.lat));
+            f.addStringProperty("type",r.type);f.addStringProperty("label",reportName(r.type)+" · por confirmar");
+            f.addNumberProperty("expires",r.expires);
+            data.add(f);
+        }
+        FeatureCollection collection=FeatureCollection.fromFeatures(data);
+        GeoJsonSource source=style.getSourceAs(COMMUNITY);
+        if(source==null){
+            style.addSource(new GeoJsonSource(COMMUNITY,collection));
+            style.addLayer(new CircleLayer(COMMUNITY,COMMUNITY).withProperties(circleColor("#1B6180"),
+                circleRadius(10f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(2f)));
+            style.addLayer(new SymbolLayer(COMMUNITY+"-label",COMMUNITY).withProperties(
+                textField(Expression.raw("[\"match\",[\"get\",\"type\"],\"accident\",\"A\",\"jam\",\"E\",\"hazard\",\"O\",\"closure\",\"C\",\"?\"]")),
+                textColor("#FFFFFF"),textSize(9f),textAllowOverlap(true),textIgnorePlacement(true)));
+        }else source.setGeoJson(collection);
+    }
+    private boolean showCommunityDetails(LatLng selected){
+        if(map==null)return false;
+        PointF p=map.getProjection().toScreenLocation(selected);
+        for(Feature f:map.queryRenderedFeatures(new RectF(p.x-dp(12),p.y-dp(12),p.x+dp(12),p.y+dp(12)),COMMUNITY)){
+            Number expiry=f.getNumberProperty("expires");
+            if(expiry==null||expiry.longValue()<=System.currentTimeMillis())continue;
+            long minutes=Math.max(1,(expiry.longValue()-System.currentTimeMillis()+59999)/60000);
+            new AlertDialog.Builder(this).setTitle(f.getStringProperty("label"))
+                .setMessage("Enviado pela comunidade, não confirmado. Expira em cerca de "+minutes+" min. Não altera a rota.")
+                .setPositiveButton("Fechar",null).show();
+            return true;
+        }
+        return false;
+    }
     private void chooseRoute() {
+        selectReportPin=false;
+        stopReportGps();
         clearRoute();
         selecting = true;
         routingStatus.setText("A procurar partida por GPS. Ou toca na partida no mapa.");
@@ -371,7 +550,12 @@ public final class DriveActivity extends Activity {
         if (map != null) map.getStyle(this::drawRoute);
     }
     private boolean mapClick(LatLng selected) {
-        if (!selecting) return false;
+        if(selectReportPin){
+            selectReportPin=false;
+            confirmReport(selected.getLongitude(),selected.getLatitude());
+            return true;
+        }
+        if (!selecting) return showCommunityDetails(selected);
         if (!RouteService.inIberia(selected.getLongitude(),selected.getLatitude())) {
             routingStatus.setText("Seleciona um ponto em Portugal ou Espanha peninsular.");
             return true;
@@ -518,11 +702,14 @@ public final class DriveActivity extends Activity {
             resumeGpsPermission();
         else{
             int action=pendingGps; pendingGps=0;
-            routingStatus.setText(action==GPS_ORIGIN?"GPS sem permissão. Toca na partida no mapa.":
+            if(action==GPS_REPORT)setCommunityMessage("GPS sem permissão. Reporta com um ponto no mapa.");
+            else routingStatus.setText(action==GPS_ORIGIN?"GPS sem permissão. Toca na partida no mapa.":
+                action==GPS_REPORT?"Autoriza localização precisa ou usa um ponto no mapa.":
                 "Autoriza a localização precisa durante a utilização para navegar.");
         }
     }
     private void performGps(int action){
+        if(action==GPS_REPORT && reportType!=null && !tracking)startReportGps();
         if(action==GPS_ORIGIN && selecting && origin==null)startFindingOrigin();
         if(action==GPS_FOLLOW && currentRoute!=null && gpsProgress!=null && gpsProgress.isUsable())startFollowing();
     }
@@ -645,10 +832,10 @@ public final class DriveActivity extends Activity {
             .setView(scroll).setPositiveButton("Fechar",null).show();
     }
     @Override public void onStart(){ super.onStart(); mapView.onStart(); }
-    @Override public void onResume(){ super.onResume(); foreground=true; mapView.onResume(); resumeGpsPermission(); if(showTraffic)gpsUi.post(trafficRefresh); }
-    @Override public void onPause(){ foreground=false; stopFindingOrigin(null); gpsUi.removeCallbacks(trafficRefresh); if(tracking)stopFollowing("Seguimento em pausa. Toca em Iniciar navegação para retomar."); mapView.onPause(); super.onPause(); }
+    @Override public void onResume(){ super.onResume(); foreground=true; mapView.onResume(); resumeGpsPermission(); gpsUi.removeCallbacks(reportsTick); gpsUi.post(reportsTick); if(showTraffic)gpsUi.post(trafficRefresh); }
+    @Override public void onPause(){ foreground=false; stopReportGps(); selectReportPin=false; gpsUi.removeCallbacks(reportsTick); stopFindingOrigin(null); gpsUi.removeCallbacks(trafficRefresh); if(tracking)stopFollowing("Seguimento em pausa. Toca em Iniciar navegação para retomar."); mapView.onPause(); super.onPause(); }
     @Override public void onStop(){ mapView.onStop(); super.onStop(); }
-    @Override public void onDestroy(){ ++routeGeneration; routes.shutdownNow(); mapView.onDestroy(); super.onDestroy(); }
+    @Override public void onDestroy(){ ++routeGeneration; routes.shutdownNow(); communityIo.shutdownNow(); mapView.onDestroy(); super.onDestroy(); }
     @Override public void onLowMemory(){ super.onLowMemory(); mapView.onLowMemory(); }
     @Override public void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out); mapView.onSaveInstanceState(out); out.putBoolean("hybrid",hybrid); out.putBoolean("showTraffic",showTraffic);
