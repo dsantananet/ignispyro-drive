@@ -13,3 +13,5 @@ Antes da ativação:
 ### Validação do mapa e cópia local
 
 Em QA, confirmar que os favoritos da conta aparecem sem importação local; a cópia é voluntária e não escreve na nuvem. Slots ocupados exigem confirmação adicional. Ao terminar sessão, os marcadores da conta desaparecem; só as cópias explícitas permanecem.
+
+O logótipo abre o portal IGNISPYRO noutro separador, sem transmitir a referência nem partilhar a sessão Drive. O manifesto beta.3 refere o artefacto beta.3 assinado, nunca a build QA.
