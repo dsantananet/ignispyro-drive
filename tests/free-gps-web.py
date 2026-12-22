@@ -32,7 +32,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Server,directory=str(
    Object.defineProperty(navigator,'geolocation',{value:{
     watchPosition(next,err,options){const id=++events.watches;events.callbacks[id]={next,err};events.options=options;return id;},
     clearWatch(id){events.clears++;},
-    getCurrentPosition(){events.once++;}
+    getCurrentPosition(next,err){events.once++;events.onceNext=next;events.onceError=err;}
    }});
    Object.defineProperty(navigator,'wakeLock',{value:{request(kind){
     if(kind!=='screen')throw Error('wrong lock');
@@ -73,9 +73,11 @@ with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Server,directory=str(
   expect(vehicle).to_have_attribute('data-course','')
   expect(at('free-status')).to_contain_text('não disponível com fiabilidade')
   at('free-vehicle').select_option('truck');expect(vehicle).to_have_attribute('data-vehicle','truck')
-  assert page.evaluate('gpsMock.watches')==1 and page.evaluate('gpsMock.once')==0
+  assert page.evaluate('gpsMock.watches')==1 and page.evaluate('gpsMock.once')==1
   at('free-map-follow').click();expect(at('free-map-follow')).to_have_attribute('aria-pressed','true')
   page.evaluate('emitGPS({accuracy:120})')
+  expect(vehicle).to_be_visible();expect(at('free-status')).to_contain_text('Localização aproximada')
+  page.evaluate('emitGPS({accuracy:6100})')
   expect(vehicle).to_have_count(0);expect(at('free-status')).to_contain_text('GPS pouco preciso')
   page.evaluate('emitGPS({stamp:-32000})');expect(vehicle).to_have_count(0)
   page.evaluate('emitGPS()');expect(vehicle).to_be_visible()
@@ -92,9 +94,17 @@ with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Server,directory=str(
   page.evaluate("Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});document.dispatchEvent(new Event('visibilitychange'));")
   expect(at('free-start')).to_be_enabled()
   at('free-start').click();page.evaluate('gpsMock.callbacks[3].err({code:1})')
-  expect(at('free-status')).to_contain_text('Autorização GPS recusada')
+  expect(at('free-status')).to_contain_text('Localização não autorizada')
   expect(at('free-start')).to_be_enabled()
   assert page.evaluate('gpsMock.watches')==3 and page.evaluate('gpsMock.clears')==3
+  at('open-route').click()
+  at('loc').click()
+  page.evaluate('gpsMock.onceError({code:3})')
+  expect(at('gps-status')).to_contain_text('a tempo')
+  at('loc').click()
+  page.evaluate('gpsMock.onceNext({timestamp:Date.now(),coords:{longitude:-7.412345,latitude:39.761234,accuracy:450}})')
+  expect(at('gps-status')).to_contain_text('Partida aproximada')
+  expect(at('origin')).to_have_value('39.76123,-7.41235')
   assert page.evaluate('localStorage.length + sessionStorage.length')==0
   # The moving viewport may request map tiles; GPS values are never a payload/route/report query.
   assert all(method=='GET' and data is None and '-7.412345' not in url and '39.761234' not in url for method,url,data in privacy)

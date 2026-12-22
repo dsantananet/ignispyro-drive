@@ -74,5 +74,7 @@ export function createFavouritesUI({getMap,useDestination,dom=document}){
  });
  globalThis.addEventListener?.('storage',e=>{if(e.key===favouriteKey){data=read();render();}});
  data=read();render();
- return {attachMap:render,editFromPoint(p){if(!isPoint(p))return;incomingPoint=p;point.value=coords(p);status.textContent='Escolhe Casa, Trabalho ou outro local e carrega em Guardar.';form.closest('details').open=true;slot.focus();form.scrollIntoView({block:'nearest'});},blocked(){status.textContent='Termina a orientação em segurança antes de escolher um novo destino.';}};
+ return {attachMap:render,atSlot:id=>Object.hasOwn(slots,id)?data[id]:null,
+  saveAt(id,custom,p){return Object.hasOwn(slots,id)&&isPoint(p)&&store(sanitiseFavourites({...data,[id]:{name:custom,point:p}}));},
+  blocked(){status.textContent='Termina a orientação em segurança antes de escolher um novo destino.';}};
 }

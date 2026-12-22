@@ -10,18 +10,15 @@ const w=createWorker({fetcher:async(url,opts)=>{
  calls++;
  const u=new URL(url);
  assert.equal(u.origin,'https://api.tomtom.com');
- assert.equal(u.pathname,'/maps/orbis/places/geocode');
- assert.deepEqual([...u.searchParams],[['query','Rua fictícia, Lisboa'],['maxResults','5'],['countryCodesIso2','PT,ES']]);
- assert.equal(opts.headers['TomTom-Api-Version'],'2');
- assert.equal(opts.headers['TomTom-Api-Key'],'fake-only');
- assert.equal(opts.headers['Accept-Language'],'en-GB');
- assert.equal(opts.headers.Attributes,'results');
+ assert.equal(decodeURIComponent(u.pathname),'/search/2/geocode/Rua fictícia, Lisboa.json');
+ assert.deepEqual([...u.searchParams],[['key','fake-only'],['limit','5'],['countrySet','PT,ES'],['language','en-GB']]);
+ assert.deepEqual(opts.headers,{'Accept':'application/json'});
  assert.equal(opts.redirect,'error');
  if(mode==='blocked')return new Response('Do not return this internal detail',{status:401});
  if(mode==='empty')return Response.json({results:[]});
  return Response.json({results:[
-  {title:'Rua fictícia',position:{type:'Point',coordinates:[-9.14,38.72]},address:{countryCodeIso2:'PT',private:'do not return'}},
-  {title:'Ignored',position:{type:'Point',coordinates:[0,0]},address:{countryCodeIso2:'FR'}}
+  {position:{lon:-9.14,lat:38.72},address:{countryCode:'PT',freeformAddress:'Rua fictícia',private:'do not return'}},
+  {position:{lon:0,lat:0},address:{countryCode:'FR',freeformAddress:'Ignored'}}
  ]});
 }});
 const req=(body={query:'Rua fictícia, Lisboa',language:'en-GB'},method='POST',browserOrigin)=>w.fetch(new Request(origin+'/api/geocode',{method,headers:{'CF-Connecting-IP':'192.0.2.1','Content-Type':'application/json',...(browserOrigin?{Origin:browserOrigin}:{})},...(method==='POST'?{body:JSON.stringify(body)}:{})}),env);

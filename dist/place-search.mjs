@@ -1,10 +1,11 @@
 import {localPoint} from './iberia.mjs';
 const HOLD=3000;
 const pointText=p=>p[1].toFixed(5)+','+p[0].toFixed(5);
-export function createPlaceSearch({getMap,canChoose,setRoutePoint,editFavourite}){
+export function createPlaceSearch({getMap,canChoose,setRoutePoint,saveFavourite,favouriteAt}){
  const at=id=>document.getElementById(id);
  const mapEl=at('drive-map'),trigger=at('open-place-search'),panel=at('place-search'),form=at('place-query'),field=at('place-text');
  const status=at('place-status'),results=at('place-results'),actions=at('place-actions'),name=at('place-name');
+ const fav=at('place-favourite'),favName=at('place-favourite-name'),favSlot=at('place-favourite-slot'),favNote=at('place-favourite-note');
  let selected=null,marker=null,timer=null,gesture=null,controller=null,ignoreClickUntil=0;
  function open(focus){panel.hidden=false;trigger.setAttribute('aria-expanded','true');if(focus)field.focus();}
  function clearSelection(){selected=null;marker?.remove();marker=null;actions.hidden=true;}
@@ -12,6 +13,7 @@ export function createPlaceSearch({getMap,canChoose,setRoutePoint,editFavourite}
  function select(point,label,focus=false){
   if(!canChoose()||!point||!point.every(Number.isFinite)||Math.abs(point[0])>180||Math.abs(point[1])>85)return;
   clearSelection();open(false);selected={point,label};name.textContent=label+' · '+pointText(point);actions.hidden=false;
+  fav.reset();favNote.textContent='Só neste navegador.';
   const span=document.createElement('span');span.className='place-pin';span.setAttribute('aria-hidden','true');
   marker=getMap()?.freeGPS?.position(point,span);
   if(focus)at('place-start').focus();
@@ -22,7 +24,14 @@ export function createPlaceSearch({getMap,canChoose,setRoutePoint,editFavourite}
  for(const [id,mode] of [['place-start','start'],['place-end','end'],['place-gps','gps']]){
   at(id).addEventListener('click',()=>{if(selected&&canChoose())setRoutePoint(selected.point,mode);});
  }
- at('place-save').addEventListener('click',()=>{if(selected&&canChoose())editFavourite(selected.point);});
+ favSlot.addEventListener('change',()=>{
+  const existing=favouriteAt(favSlot.value);
+  favNote.textContent=existing?'Ao guardar, substituis o favorito «'+existing.name+'» neste navegador.':'Só neste navegador.';
+ });
+ fav.addEventListener('submit',e=>{
+  e.preventDefault();if(!selected||!canChoose()||!favSlot.value)return;
+  favNote.textContent=saveFavourite(favSlot.value,favName.value,selected.point)?'Favorito guardado só neste navegador.':'Não foi possível guardar neste navegador.';
+ });
  at('place-copy').addEventListener('click',async()=>{
   if(!selected)return;
   try{await navigator.clipboard.writeText(pointText(selected.point));status.textContent='Coordenadas copiadas.';}
@@ -66,7 +75,16 @@ export function createPlaceSearch({getMap,canChoose,setRoutePoint,editFavourite}
  },true);
  window.addEventListener('pointermove',e=>{if(gesture&&e.pointerId===gesture.id&&Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)>9)cancel();},true);
  for(const type of ['pointerup','pointercancel','scroll','blur','wheel'])window.addEventListener(type,cancel,true);
- mapEl.addEventListener('contextmenu',e=>{if(gesture)e.preventDefault();},true);
+ mapEl.addEventListener('contextmenu',e=>{
+  if(gesture){e.preventDefault();return;}
+  if(e.button!==2||e.pointerType==='touch'||!canChoose()||!at('community-form').hidden||e.target.closest('button,a,input,[role=button]'))return;
+  const box=mapEl.getBoundingClientRect();
+  const point=getMap()?.pointAt?.(e.clientX-box.left,e.clientY-box.top);
+  if(!point)return;
+  e.preventDefault();e.stopImmediatePropagation();
+  select(point,'Ponto no mapa');favName.focus({preventScroll:true});
+  panel.scrollIntoView({block:'nearest'});
+ },true);
  mapEl.addEventListener('click',e=>{if(performance.now()<ignoreClickUntil){e.preventDefault();e.stopImmediatePropagation();}},true);
  return {sync(){trigger.disabled=!canChoose();if(trigger.disabled){cancel();close();}}};
 }

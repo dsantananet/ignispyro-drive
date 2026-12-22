@@ -6,7 +6,7 @@ import {createRoutingUI} from './routing-ui.mjs';
 import {createCommunityUI} from './community.mjs';
 import {createOfficialFireUI} from './fire-official.mjs';
 import {createFireSatelliteUI} from './fire-satellite.mjs';
-import {createFreeGPS} from './free-gps.mjs';
+import {createFreeGPS,localGPS,gpsIssue} from './free-gps.mjs';
 let map = null;
 const $=id=>document.getElementById(id);
 const form=$('route'),origin=$('origin'),dest=$('destination'),gps=$('gps-status');
@@ -66,7 +66,7 @@ function setSelectedPoint(point,mode='end'){
  panel.scrollIntoView({block:'nearest'});input.focus({preventScroll:true});
 }
 const favourites=createFavouritesUI({getMap:()=>map,useDestination:setSelectedPoint});
-placeSearch=createPlaceSearch({getMap:()=>map,canChoose:()=>!free.active()&&navigationButton.hidden,setRoutePoint:setSelectedPoint,editFavourite:p=>favourites.editFromPoint(p)});
+placeSearch=createPlaceSearch({getMap:()=>map,canChoose:()=>!free.active()&&navigationButton.hidden,setRoutePoint:setSelectedPoint,saveFavourite:(id,name,p)=>favourites.saveAt(id,name,p),favouriteAt:id=>favourites.atSlot(id)});
 new MutationObserver(()=>{free.syncNavigation();community.syncNavigation();placeSearch.sync();}).observe(navigationButton,{attributes:true,attributeFilter:['hidden']});
 makeMap().then(value=>{map=value;guide.refreshMap();community.attachMap();free.attachMap();fireSatellite.attachMap();officialFire.attachMap();favourites.attachMap();syncMapState()}).catch(()=>{
  $('map-status').textContent='Mapa temporariamente indisponível.';$('map-status').classList.remove('sr-only');community.attachMap();free.attachMap();fireSatellite.attachMap();officialFire.attachMap();favourites.attachMap();syncMapState();
@@ -80,8 +80,13 @@ $('loc').addEventListener('click',()=>{
  if(free.active())return;
  if(!navigator.geolocation){gps.textContent='GPS indisponível neste navegador. Podes escrever a partida.';return;}
  const button=$('loc');button.disabled=true;gps.textContent='A obter a localização…';
- navigator.geolocation.getCurrentPosition(p=>{clear();origin.value=p.coords.latitude.toFixed(5)+','+p.coords.longitude.toFixed(5);gps.textContent='Localização disponível neste dispositivo.';button.disabled=free.active()},
- ()=>{gps.textContent='Não consegui obter a localização. Podes escrever a partida.';button.disabled=free.active()},{timeout:8000,maximumAge:20000,enableHighAccuracy:false});
+ navigator.geolocation.getCurrentPosition(p=>{
+  const fix=localGPS(p);button.disabled=free.active();
+  if(!fix){gps.textContent='A posição não tem precisão suficiente. Podes escrever a partida.';return;}
+  clear();origin.value=fix.point[1].toFixed(5)+','+fix.point[0].toFixed(5);
+  map?.centerOnGPS?.(fix.point,fix.accuracy);
+  gps.textContent=fix.approximate?'Partida aproximada (± '+Math.ceil(fix.accuracy)+' m). Confirma antes de calcular.':'Localização disponível neste dispositivo.';
+ },error=>{gps.textContent=gpsIssue(error)+' Podes escrever a partida.';button.disabled=free.active();},{timeout:12000,maximumAge:10000,enableHighAccuracy:false});
 });
 let prompt;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();prompt=e;$('install').hidden=false});

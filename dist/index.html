@@ -28,14 +28,18 @@
  <section id="place-search" class="place-search" aria-labelledby="place-search-title" hidden>
   <div class="row"><h2 id="place-search-title">Pesquisar no mapa</h2><button class="secondary" type="button" id="place-close">Fechar</button></div>
   <form id="place-query" autocomplete="off"><label for="place-text">Morada, localidade ou coordenadas</label><div class="row"><input id="place-text" maxlength="160" placeholder="Latitude, longitude" required><button type="submit" class="primary">Pesquisar</button></div></form>
-  <p class="small">Só ao pesquisares uma morada, o texto é enviado ao TomTom, sem GPS. Usa três segundos no mapa ou escolhe o centro.</p>
+  <p class="small">Só ao pesquisares uma morada, o texto é enviado ao TomTom, sem GPS. Clica com o botão direito, mantém o dedo no mapa durante três segundos ou escolhe o centro.</p>
   <button type="button" class="secondary" id="place-center">Escolher o centro do mapa</button>
   <p id="place-status" role="status"></p><ul id="place-results"></ul>
   <div id="place-actions" hidden><p id="place-name"></p><div class="place-actions">
    <button type="button" class="secondary" id="place-start">Definir como partida</button><button type="button" class="secondary" id="place-end">Definir como destino</button>
    <button type="button" class="secondary" id="place-gps">Preparar rota a partir do GPS</button>
-   <button type="button" class="secondary" id="place-save">Guardar em Favoritos</button><button type="button" class="secondary" id="place-copy">Copiar coordenadas</button>
-  </div></div>
+   <button type="button" class="secondary" id="place-copy">Copiar coordenadas</button>
+  </div><form id="place-favourite" autocomplete="off">
+   <label for="place-favourite-name">Nome do favorito</label><input id="place-favourite-name" maxlength="40" placeholder="Nome (opcional)">
+   <label for="place-favourite-slot">Guardar em</label><select id="place-favourite-slot" required><option value="">Escolher um lugar</option><option value="home">Casa</option><option value="work">Trabalho</option><option value="place1">Local 1</option><option value="place2">Local 2</option><option value="place3">Local 3</option></select>
+   <p class="small" id="place-favourite-note">Só neste navegador.</p><button class="primary" type="submit">Guardar favorito</button>
+  </form></div>
  </section>
  <div class="attribution-bar" aria-label="Créditos cartográficos">
   <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>

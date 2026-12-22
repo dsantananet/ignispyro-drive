@@ -9,19 +9,24 @@ export function localGPS(position,now=Date.now()){
  const c=position?.coords,t=position?.timestamp;
  if(!c||!Number.isFinite(t)||Math.abs(t-now)>12000||!Number.isFinite(c.longitude)||
     !Number.isFinite(c.latitude)||Math.abs(c.longitude)>180||Math.abs(c.latitude)>85||
-    !Number.isFinite(c.accuracy)||c.accuracy<0||c.accuracy>65)return null;
+    !Number.isFinite(c.accuracy)||c.accuracy<0||c.accuracy>5000)return null;
  // Web heading is unreliable when stopped, slow, or using an approximate location.
  const course=Number.isFinite(c.speed)&&c.speed>=2.5&&c.accuracy<=30&&Number.isFinite(c.heading)&&c.heading>=0&&c.heading<360
   ? c.heading:null;
- return {point:[c.longitude,c.latitude],course,accuracy:c.accuracy,time:t};
+ return {point:[c.longitude,c.latitude],course,accuracy:c.accuracy,approximate:c.accuracy>65,time:t};
 }
 
+export function gpsIssue(error){
+ if(error?.code===1)return 'Localização não autorizada. Permite-a no navegador e nas definições do dispositivo.';
+ if(error?.code===3)return 'O dispositivo não obteve uma posição a tempo.';
+ return 'Localização indisponível neste dispositivo neste momento.';
+}
 export function createFreeGPS({getMap,isRouting,onChange=()=>{},dom=document,geo=globalThis.navigator?.geolocation,wake=globalThis.navigator?.wakeLock}){
  const at=id=>dom.getElementById(id);
  const start=at('free-start'),stopButton=at('free-stop'),followButton=at('free-follow'),recenter=at('free-recenter');
  const status=at('free-status'),select=at('free-vehicle');
  const tools=at('free-map-tools'),mapFollow=at('free-map-follow'),mapCenter=at('free-map-center'),mapStop=at('free-map-stop');
- let map=null,unsub=null,watch=null,running=false,following=false,fix=null,lastCenter=null,stale=null,generation=0,lastText='',screenLock=null;
+ let map=null,unsub=null,watch=null,running=false,following=false,fix=null,lastCenter=null,lastPrecision=null,stale=null,generation=0,lastText='',screenLock=null;
  const labels=()=>select.selectedOptions[0]?.textContent||'Carro';
  const chosen=()=>VEHICLES.has(select.value)?select.value:'car';
  function note(message){if(message!==lastText){lastText=message;status.textContent=message;}}
@@ -42,12 +47,13 @@ export function createFreeGPS({getMap,isRouting,onChange=()=>{},dom=document,geo
  }
  function center(force){
   if(!fix||!map)return;
-  if(!force&&lastCenter&&gap(lastCenter,fix.point)<14)return;
-  map.focus(fix.point);
-  lastCenter=fix.point;
+  if(!force&&lastCenter&&lastPrecision===fix.approximate&&gap(lastCenter,fix.point)<14)return;
+  map.focus(fix.point,fix.accuracy);
+  lastCenter=fix.point;lastPrecision=fix.approximate;
  }
  function statusForFix(){
   if(!fix)return;
+  if(fix.approximate){note('Localização aproximada (± '+Math.ceil(fix.accuracy)+' m), sem orientação de marcha.'+(following?' Centrada no mapa.':''));return;}
   const direction=fix.course!==null?'Sentido de marcha disponível.':'Sentido de marcha não disponível com fiabilidade.';
   note((following?'GPS livre a seguir no mapa. ':'GPS livre ativo sem mover o mapa. ')+labels()+'. '+direction);
  }
@@ -93,11 +99,12 @@ export function createFreeGPS({getMap,isRouting,onChange=()=>{},dom=document,geo
   const serial=++generation;running=true;following=true;
   note('A obter a posição, sem calcular uma rota…');state();
   try{
+   geo.getCurrentPosition?.(p=>refresh(p,serial),()=>{},{enableHighAccuracy:false,maximumAge:10000,timeout:8500});
    const id=geo.watchPosition(p=>refresh(p,serial),error=>{
     if(serial!==generation||!running)return;
-    if(error?.code===1)stop('Autorização GPS recusada. Verifica as permissões no navegador.');
-    else loseFix('GPS indisponível neste momento. Verifica a localização do dispositivo.');
-   },{enableHighAccuracy:true,maximumAge:0,timeout:12000});
+    if(error?.code===1)stop(gpsIssue(error));
+    else if(!fix)loseFix(gpsIssue(error));
+   },{enableHighAccuracy:true,maximumAge:0,timeout:15000});
    if(serial===generation&&running){
     watch=id;
     if(globalThis.matchMedia?.('(max-width:740px)').matches)at('drive-map').scrollIntoView({block:'start'});

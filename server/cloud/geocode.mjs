@@ -30,9 +30,9 @@ export async function handleGeocode(req,{origin,key,rate,reserve},fetcher=fetch)
  catch{return unavailable('safeguard');}
  let res;
  try{
-  const url=new URL('https://api.tomtom.com/maps/orbis/places/geocode');
-  url.search=new URLSearchParams({query,maxResults:'5',countryCodesIso2:'PT,ES'});
-  res=await fetcher(url.href,{redirect:'error',headers:{'TomTom-Api-Version':'2','TomTom-Api-Key':key,'Attributes':'results','Accept':'application/json','Accept-Language':language},signal:AbortSignal.timeout(6000)});
+  const url=new URL('https://api.tomtom.com/search/2/geocode/'+encodeURIComponent(query)+'.json');
+  url.search=new URLSearchParams({key,limit:'5',countrySet:'PT,ES',language});
+  res=await fetcher(url.href,{redirect:'error',headers:{'Accept':'application/json'},signal:AbortSignal.timeout(6000)});
  }catch{return unavailable('connection');}
  if(res.status===429)return payload(429,{error:'quota'});
  if([401,403].includes(res.status))return unavailable('provider-authorization');
@@ -43,9 +43,9 @@ export async function handleGeocode(req,{origin,key,rate,reserve},fetcher=fetch)
   if(!Array.isArray(doc?.results))return unavailable('provider-format');
   const results=[];
   for(const a of doc.results.slice(0,5)){
-   const p=a?.position?.coordinates;
-   if(!Array.isArray(p)||p.length!==2||!p.every(Number.isFinite)||Math.abs(p[0])>180||Math.abs(p[1])>85||!['PT','ES'].includes(a?.address?.countryCodeIso2))continue;
-   const label=typeof a.title==='string'?a.title.trim().slice(0,200):'';
+   const p=[a?.position?.lon,a?.position?.lat];
+   if(!Array.isArray(p)||p.length!==2||!p.every(Number.isFinite)||Math.abs(p[0])>180||Math.abs(p[1])>85||!['PT','ES'].includes(a?.address?.countryCode))continue;
+   const label=typeof a.address.freeformAddress==='string'?a.address.freeformAddress.trim().slice(0,200):'';
    if(label)results.push({label,lon:p[0],lat:p[1]});
   }
   return payload(200,{results,provider:'tomtom'});

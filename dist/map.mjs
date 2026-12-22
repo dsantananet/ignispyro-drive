@@ -110,9 +110,10 @@ function vehicleIcon(){
   if(course!==null)arrow.style.transform='rotate('+(course-bearing)+'deg)';
  }};
 }
+const gpsZoom=(accuracy,current,min)=>accuracy>65?Math.max(8,Math.min(14,Math.floor(Math.log2(2000000/accuracy)))):Math.max(min,current);
 function freeGPSHooks(map,{position,focus,bearing=()=>0}){
  let marker=null,icon=null,fix=null;
- function paint(){if(fix&&icon)icon.paint(fix.vehicle,fix.course,bearing());}
+ function paint(){if(fix&&icon){icon.paint(fix.vehicle,fix.course,bearing());icon.el.classList.toggle('free-gps-approximate',Boolean(fix.approximate));}}
  const manual=cb=>{map.on('dragstart',cb);return ()=>map.off('dragstart',cb);};
  if(typeof map.getBearing==='function')map.on('rotate',paint);
  return {show(next){
@@ -266,10 +267,10 @@ async function makeVectorMap(){
  },e=>[e.lngLat.lng,e.lngLat.lat],point=>map.easeTo({center:point,zoom:Math.max(12,map.getZoom()),duration:0}));
  const freeGPS=freeGPSHooks(map,{
   position(point,element){const marker=new L.Marker({element}).setLngLat(point).addTo(map);return {move:p=>marker.setLngLat(p),remove:()=>marker.remove()};},
-  focus(point){map.easeTo({center:point,zoom:Math.max(14.5,map.getZoom()),duration:0});},
+  focus(point,accuracy){map.easeTo({center:point,zoom:gpsZoom(accuracy,map.getZoom(),14.5),duration:0});},
   bearing:()=>map.getBearing()
  });
- return {pointAt:(x,y)=>{const p=map.unproject([x,y]);return [p.lng,p.lat];},markers,setRoute,setNavPosition,community,freeGPS,setThermal:community.setThermal,setOfficialFire:community.setOfficialFire,setFavourites:community.setFavourites};
+ return {centerOnGPS:freeGPS.focus,pointAt:(x,y)=>{const p=map.unproject([x,y]);return [p.lng,p.lat];},markers,setRoute,setNavPosition,community,freeGPS,setThermal:community.setThermal,setOfficialFire:community.setOfficialFire,setFavourites:community.setFavourites};
 }
 
 export async function makeMap(){
@@ -350,7 +351,7 @@ async function makeFallback(){
    const marker=L.marker([lat,lon],{icon:L.divIcon({className:'drive-live-leaflet',html:element,iconSize:[38,38],iconAnchor:[19,19]}),interactive:false,keyboard:false}).addTo(map);
    return {move:([x,y])=>marker.setLatLng([y,x]),remove:()=>marker.remove()};
   },
-  focus([lon,lat]){map.setView([lat,lon],Math.max(14,map.getZoom()),{animate:false});}
+  focus([lon,lat],accuracy){map.setView([lat,lon],gpsZoom(accuracy,map.getZoom(),14),{animate:false});}
  });
- return {pointAt:(x,y)=>{const p=map.containerPointToLatLng([x,y]);return [p.lng,p.lat];},markers,setRoute,setNavPosition,community,freeGPS,setThermal:community.setThermal,setOfficialFire:community.setOfficialFire,setFavourites:community.setFavourites};
+ return {centerOnGPS:freeGPS.focus,pointAt:(x,y)=>{const p=map.containerPointToLatLng([x,y]);return [p.lng,p.lat];},markers,setRoute,setNavPosition,community,freeGPS,setThermal:community.setThermal,setOfficialFire:community.setOfficialFire,setFavourites:community.setFavourites};
 }
