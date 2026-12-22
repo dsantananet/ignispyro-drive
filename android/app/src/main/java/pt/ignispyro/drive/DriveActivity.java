@@ -81,6 +81,16 @@ public final class DriveActivity extends Activity {
     private static final String ES = "https://www.ign.es/wms-inspire/pnoa-ma";
     private static final int NAVY = Color.rgb(10,31,51);
     private MapView mapView;
+    private LinearLayout chromeRoot;
+    private FrameLayout mapStage;
+    private ImageButton reportOverlay;
+    private Dialog reportSheet;
+    private android.widget.ImageView vehicleOverlay;
+    private int overlayVehicle=-1;
+    private boolean miniMap,mapResumed;
+    private final java.util.IdentityHashMap<View,Integer> miniHidden=new java.util.IdentityHashMap<>();
+    private static final int[] VEHICLE_FALLBACK={R.drawable.vehicle_car,R.drawable.vehicle_motorcycle,
+        R.drawable.vehicle_van,R.drawable.vehicle_truck};
     private MapLibreMap map;
     private final ExecutorService routes = Executors.newSingleThreadExecutor();
     private Button routeButton, followButton;
@@ -113,7 +123,7 @@ public final class DriveActivity extends Activity {
     private LocationManager gps;
     private final Handler gpsUi=new Handler(Looper.getMainLooper());
     private final Runnable gpsTimeout=()->{
-        if(!tracking||!foreground)return;
+        if(!tracking||!navigationVisible())return;
         fix=null;
         if(recenterButton!=null)recenterButton.setEnabled(false);
         if(map!=null)map.getStyle(this::drawPosition);
@@ -248,9 +258,21 @@ public final class DriveActivity extends Activity {
 
         mapView = new MapView(this);
         mapView.onCreate(saved);
+        chromeRoot=root;
         FrameLayout stage=new FrameLayout(this);
+        mapStage=stage;
         stage.addView(mapView,new FrameLayout.LayoutParams(-1,-1));
+        vehicleOverlay=new android.widget.ImageView(this);
+        vehicleOverlay.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        vehicleOverlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        vehicleOverlay.setVisibility(View.INVISIBLE);
+        stage.addView(vehicleOverlay,new FrameLayout.LayoutParams(dp(58),dp(58),Gravity.TOP|Gravity.START));
+        stage.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            updateVehicleMarker();
+            if(Build.VERSION.SDK_INT>=31&&!miniMap)updatePictureInPicture();
+        });
         ImageButton reportButton=reportFab();
+        reportOverlay=reportButton;
         FrameLayout.LayoutParams floating=new FrameLayout.LayoutParams(dp(54),dp(54),Gravity.END|Gravity.CENTER_VERTICAL);
         floating.setMarginEnd(dp(12));
         stage.addView(reportButton,floating);
@@ -335,6 +357,7 @@ public final class DriveActivity extends Activity {
         });
         mapView.getMapAsync(ready -> {
             map = ready;
+            map.addOnCameraMoveListener(this::updateVehicleMarker);
             routeButton.setEnabled(RouteService.isValidBase(BuildConfig.ROUTING_BASE));
             freeButton.setEnabled(true);
             map.addOnCameraMoveStartedListener(reason->{
@@ -531,7 +554,7 @@ public final class DriveActivity extends Activity {
         return "Relato";
     }
     private void chooseReport(){
-        if(posting||map==null)return;
+        if(miniMap||posting||map==null)return;
         if(!RouteService.isValidBase(BuildConfig.ROUTING_BASE)){showReportMessage("Relatos indisponíveis.");return;}
         selectReportPin=false;
         Location initial=reportFix();
@@ -539,6 +562,8 @@ public final class DriveActivity extends Activity {
         boolean positionAvailable=initial!=null;
         boolean consentSaved=getPreferences(MODE_PRIVATE).getBoolean("reportConsentV2",false);
         Dialog dialog=new Dialog(this);
+        reportSheet=dialog;
+        dialog.setOnDismissListener(ignored->{if(reportSheet==dialog)reportSheet=null;});
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout sheet=new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
@@ -932,6 +957,7 @@ public final class DriveActivity extends Activity {
         if (map != null) map.getStyle(this::drawRoute);
     }
     private boolean mapClick(LatLng selected) {
+        if(miniMap)return true;
         if(selectReportPin){
             cancelReportPin();
             if(SystemClock.elapsedRealtime()-pendingPinStart>=REPORT_PIN_WINDOW_MS){showReportMessage("Seleção expirada. Abre Reportar novamente.");return true;}
@@ -1138,6 +1164,7 @@ public final class DriveActivity extends Activity {
                 return;
             }
             tracking=true;
+            updatePictureInPicture();
             gps.requestLocationUpdates(LocationManager.GPS_PROVIDER,1000,0f,listener);
             gpsUi.postDelayed(gpsTimeout,8500);
             followButton.setText("Pausar GPS");
@@ -1149,6 +1176,8 @@ public final class DriveActivity extends Activity {
     }
     private void stopFollowing(String status) {
         tracking=false;
+        if(miniMap){setMiniMap(false);finish();}
+        updatePictureInPicture();
         boolean wasFree=freeTracking;
         freeTracking=false;freeCentered=false;freeHeading=Double.NaN;freeGps.reset();
         if(wasFree&&routeControls!=null)routeControls.setVisibility(currentRoute==null?android.view.View.GONE:android.view.View.VISIBLE);
@@ -1175,7 +1204,7 @@ public final class DriveActivity extends Activity {
             (lastReportLocation==null||reportStamp(location)>reportStamp(lastReportLocation)))lastReportLocation=new Location(location);
         if(findingOrigin){setGpsOrigin(location);return;}
         if(freeTracking){onFreeFix(location);return;}
-        if(!foreground||!tracking||gpsProgress==null||currentRoute==null)return;
+        if(!navigationVisible()||!tracking||gpsProgress==null||currentRoute==null)return;
         long fixMs=location.getElapsedRealtimeNanos()/1_000_000;
         long nowMs=SystemClock.elapsedRealtime();
         Progress.Point position=new Progress.Point(location.getLongitude(),location.getLatitude());
@@ -1231,6 +1260,7 @@ public final class DriveActivity extends Activity {
                 routingStatus.setText("Ativa a localização do telemóvel para a condução livre.");return;
             }
             freeTracking=true;freeCentered=true;tracking=true;freeGps.reset();
+            updatePictureInPicture();
             freeButton.setText("Parar GPS");
             routeControls.setVisibility(android.view.View.GONE);
             routeButton.setVisibility(android.view.View.GONE);
@@ -1251,7 +1281,7 @@ public final class DriveActivity extends Activity {
         }
     }
     private void onFreeFix(Location location){
-        if(!foreground||!freeTracking||map==null)return;
+        if(!navigationVisible()||!freeTracking||map==null)return;
         long stamp=location.getElapsedRealtimeNanos()/1_000_000;
         long now=SystemClock.elapsedRealtime();
         if(freeGps.alreadySeen(stamp))return;
@@ -1324,21 +1354,36 @@ public final class DriveActivity extends Activity {
                 byte[] bytes=new byte[4096];for(int n;(n=input.read(bytes))!=-1;)data.write(bytes,0,n);
                 byte[] raw=android.util.Base64.decode(data.toByteArray(),android.util.Base64.DEFAULT);
                 spriteBitmaps[type]=android.graphics.BitmapFactory.decodeByteArray(raw,0,raw.length);
-            }catch(Exception ignored){return null;}
+            }catch(Exception ignored){return getDrawable(VEHICLE_FALLBACK[type]);}
         }
-        Bitmap b=spriteBitmaps[type];return b==null?null:new android.graphics.drawable.BitmapDrawable(getResources(),b);
+        Bitmap b=spriteBitmaps[type];return b==null?getDrawable(VEHICLE_FALLBACK[type]):new android.graphics.drawable.BitmapDrawable(getResources(),b);
     }
-    private Bitmap vehicleIcon(int type){
-        Bitmap icon=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888);
-        Drawable art=vehicleDrawable(type);
-        if(art!=null){art.setBounds(3,0,62,64);art.draw(new Canvas(icon));}
-        return icon;
+    private void updateVehicleMarker(){
+        if(vehicleOverlay==null)return;
+        if(map==null||fix==null||!tracking||mapStage.getWidth()==0){
+            vehicleOverlay.setVisibility(View.INVISIBLE);return;
+        }
+        PointF p=map.getProjection().toScreenLocation(new LatLng(fix.lat,fix.lon));
+        if(!Float.isFinite(p.x)||!Float.isFinite(p.y)||p.x<0||p.y<0||
+            p.x>mapStage.getWidth()||p.y>mapStage.getHeight()){
+            vehicleOverlay.setVisibility(View.INVISIBLE);return;
+        }
+        if(overlayVehicle!=vehicle){
+            vehicleOverlay.setImageDrawable(vehicleDrawable(vehicle));
+            overlayVehicle=vehicle;
+        }
+        vehicleOverlay.setTranslationX(p.x-dp(29));
+        vehicleOverlay.setTranslationY(p.y-dp(29));
+        vehicleOverlay.setRotation(Double.isNaN(freeHeading)?0f:
+            (float)(freeHeading-map.getCameraPosition().bearing));
+        vehicleOverlay.setVisibility(View.VISIBLE);
     }
     private void drawPosition(Style style) {
+        updateVehicleMarker();
         String id="ignispyro-gps";
         GeoJsonSource source=style.getSourceAs(id);
-        if(fix==null) {
-            if(source!=null){if(style.getLayer(id+"-vehicle")!=null)style.removeLayer(id+"-vehicle");style.removeLayer(id);style.removeSource(id);}
+        if(fix==null||tracking){
+            if(source!=null){style.removeLayer(id);style.removeSource(id);}
             return;
         }
         Feature feature=Feature.fromGeometry(Point.fromLngLat(fix.lon,fix.lat));
@@ -1346,22 +1391,60 @@ public final class DriveActivity extends Activity {
             style.addSource(new GeoJsonSource(id,feature));
             style.addLayer(new CircleLayer(id,id).withProperties(circleColor("#1F78FF"),circleRadius(8f),
                 circleStrokeColor("#FFFFFF"),circleStrokeWidth(3f)));
-        } else source.setGeoJson(feature);
-        String vehicleId=id+"-vehicle";
-        if(tracking){
-            for(int index=0;index<VEHICLES.length;index++)if(style.getImage("drive-vehicle-"+index)==null)
-                style.addImage("drive-vehicle-"+index,vehicleIcon(index));
-            Layer marker=style.getLayer(vehicleId);
-            boolean oriented=!Double.isNaN(freeHeading);
-            org.maplibre.android.style.layers.PropertyValue<String> alignment=oriented
-                ?iconRotationAlignment(org.maplibre.android.style.layers.Property.ICON_ROTATION_ALIGNMENT_MAP)
-                :iconRotationAlignment(org.maplibre.android.style.layers.Property.ICON_ROTATION_ALIGNMENT_VIEWPORT);
-            if(marker==null)style.addLayer(new SymbolLayer(vehicleId,id).withProperties(
-                iconImage("drive-vehicle-"+vehicle),iconSize(0.61f),iconAllowOverlap(true),iconIgnorePlacement(true),
-                alignment,iconRotate(oriented?(float)freeHeading:0f)));
-            else marker.setProperties(iconImage("drive-vehicle-"+vehicle),alignment,
-                iconRotate(oriented?(float)freeHeading:0f));
-        }else if(style.getLayer(vehicleId)!=null)style.removeLayer(vehicleId);
+        }else source.setGeoJson(feature);
+    }
+    private boolean supportsMiniMap(){
+        return Build.VERSION.SDK_INT>=26 &&
+            getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE);
+    }
+    private boolean navigationVisible(){
+        return foreground||(Build.VERSION.SDK_INT>=26&&miniMap&&isInPictureInPictureMode());
+    }
+    @android.annotation.TargetApi(26)
+    private android.app.PictureInPictureParams pipParams(){
+        android.app.PictureInPictureParams.Builder cfg=new android.app.PictureInPictureParams.Builder()
+            .setAspectRatio(new android.util.Rational(4,3));
+        if(mapStage!=null){
+            android.graphics.Rect bounds=new android.graphics.Rect();
+            if(mapStage.getGlobalVisibleRect(bounds))cfg.setSourceRectHint(bounds);
+        }
+        if(Build.VERSION.SDK_INT>=31)cfg.setAutoEnterEnabled(tracking).setSeamlessResizeEnabled(false);
+        return cfg.build();
+    }
+    private void updatePictureInPicture(){
+        if(Build.VERSION.SDK_INT>=31&&supportsMiniMap())setPictureInPictureParams(pipParams());
+    }
+    @Override protected void onUserLeaveHint(){
+        super.onUserLeaveHint();
+        if(Build.VERSION.SDK_INT>=26&&Build.VERSION.SDK_INT<31&&supportsMiniMap()&&tracking&&!isInPictureInPictureMode())
+            enterPictureInPictureMode(pipParams());
+    }
+    @Override public void onPictureInPictureModeChanged(boolean inPip,android.content.res.Configuration config){
+        super.onPictureInPictureModeChanged(inPip,config);
+        if(inPip&&!tracking){finish();return;}
+        setMiniMap(inPip);
+    }
+    private void setMiniMap(boolean enabled){
+        if(miniMap==enabled||chromeRoot==null)return;
+        miniMap=enabled;
+        if(enabled){
+            selectReportPin=false; gpsUi.removeCallbacks(expireReportPin);
+            if(reportSheet!=null)reportSheet.dismiss();
+            dismissMapPanel();
+            for(int i=0;i<chromeRoot.getChildCount();i++){
+                View view=chromeRoot.getChildAt(i);
+                if(view==mapStage||view==routingStatus)continue;
+                miniHidden.put(view,view.getVisibility());view.setVisibility(View.GONE);
+            }
+            reportOverlay.setVisibility(View.GONE);
+            routingStatus.setTextSize(10f);routingStatus.setMaxLines(1);
+        }else{
+            for(java.util.Map.Entry<View,Integer> item:miniHidden.entrySet())item.getKey().setVisibility(item.getValue());
+            miniHidden.clear();
+            reportOverlay.setVisibility(View.VISIBLE);
+            routingStatus.setTextSize(14f);routingStatus.setMaxLines(Integer.MAX_VALUE);
+        }
+        updateVehicleMarker();
     }
     private void showSteps() {
         if (currentRoute == null) return;
@@ -1375,9 +1458,13 @@ public final class DriveActivity extends Activity {
             .setView(scroll).setPositiveButton("Fechar",null).show();
     }
     @Override public void onStart(){ super.onStart(); mapView.onStart(); }
-    @Override public void onResume(){ super.onResume(); foreground=true; mapView.onResume(); resumeGpsPermission(); if(frpEnabled){gpsUi.removeCallbacks(frpTick);gpsUi.post(frpTick);} if(officialEnabled){gpsUi.removeCallbacks(officialTick);gpsUi.post(officialTick);} gpsUi.removeCallbacks(reportsTick); gpsUi.post(reportsTick); if(showTraffic)gpsUi.post(trafficRefresh); }
-    @Override public void onPause(){ foreground=false; gpsUi.removeCallbacks(expireReportPin); lastReportLocation=null; gpsUi.removeCallbacks(frpTick); gpsUi.removeCallbacks(officialTick); selectReportPin=false; gpsUi.removeCallbacks(reportsTick); stopFindingOrigin(null); gpsUi.removeCallbacks(trafficRefresh); if(tracking)stopFollowing(freeTracking?"Condução livre parada. Toca para retomar.":"Seguimento em pausa. Toca em Iniciar navegação para retomar."); mapView.onPause(); super.onPause(); }
-    @Override public void onStop(){ mapView.onStop(); super.onStop(); }
+    @Override public void onResume(){ super.onResume(); foreground=true; if(!mapResumed){mapView.onResume();mapResumed=true;} resumeGpsPermission(); if(frpEnabled){gpsUi.removeCallbacks(frpTick);gpsUi.post(frpTick);} if(officialEnabled){gpsUi.removeCallbacks(officialTick);gpsUi.post(officialTick);} gpsUi.removeCallbacks(reportsTick); gpsUi.post(reportsTick); if(showTraffic)gpsUi.post(trafficRefresh); }
+    @Override public void onPause(){ foreground=false; gpsUi.removeCallbacks(expireReportPin); lastReportLocation=null; gpsUi.removeCallbacks(frpTick); gpsUi.removeCallbacks(officialTick); selectReportPin=false; gpsUi.removeCallbacks(reportsTick); stopFindingOrigin(null); gpsUi.removeCallbacks(trafficRefresh); super.onPause(); }
+    @Override public void onStop(){
+        if(tracking)stopFollowing(freeTracking?"Condução livre parada. Toca para retomar.":"Seguimento em pausa. Toca em Iniciar navegação para retomar.");
+        if(mapResumed){mapView.onPause();mapResumed=false;}
+        mapView.onStop();super.onStop();
+    }
     @Override public void onDestroy(){ ++routeGeneration; routes.shutdownNow(); communityIo.shutdownNow(); fireIo.shutdownNow(); mapView.onDestroy(); super.onDestroy(); }
     @Override public void onLowMemory(){ super.onLowMemory(); mapView.onLowMemory(); }
     @Override public void onSaveInstanceState(Bundle out){

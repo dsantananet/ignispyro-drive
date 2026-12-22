@@ -5,7 +5,9 @@
     <application android:theme="@style/DriveTheme" android:label="IGNISPYRO Drive"
         android:icon="@drawable/ignispyro_drive" android:usesCleartextTraffic="false"
         android:allowBackup="false">
-        <activity android:name=".DriveActivity" android:exported="true">
+        <activity android:name=".DriveActivity" android:exported="true"
+            android:supportsPictureInPicture="true"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
