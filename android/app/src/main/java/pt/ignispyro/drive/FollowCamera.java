@@ -21,12 +21,22 @@ final class FollowCamera {
     private boolean running,following,resetZoom;
     private double lat,lon,heading=Double.NaN;
     private long fixStamp;
-    void start(){running=true;following=true;resetZoom=true;lost();}
+    private double manualZoom=Double.NaN;
+    void start(){running=true;following=true;resetZoom=true;manualZoom=Double.NaN;lost();}
     void stop(){running=false;following=false;lost();}
     void gesture(){if(running)following=false;}
     boolean following(){return running&&following;}
-    void recenter(){if(running){following=true;resetZoom=true;}}
+    void recenter(){if(running){following=true;resetZoom=true;manualZoom=Double.NaN;}}
     void lost(){fixStamp=0;}
+    void zoomChoice(double zoom){
+        if(following()&&Double.isFinite(zoom))manualZoom=zoom;
+    }
+    double approximateZoom(double fallback){return Double.isFinite(manualZoom)?manualZoom:fallback;}
+    static double stepZoom(double current,double min,double max,int direction){
+        if(!Double.isFinite(current)||!Double.isFinite(min)||!Double.isFinite(max)||min>max)return current;
+        if(direction==0)return current;
+        return Math.max(min,Math.min(max,current+Math.signum(direction)));
+    }
     void fix(double lat,double lon,double heading,long stamp,long now){
         if(!running||stamp<=fixStamp||stamp<=0||stamp>now||now-stamp>=FIX_LIFETIME_MS||
             !(lat>=-90&&lat<=90&&lon>=-180&&lon<=180))return;
@@ -38,7 +48,7 @@ final class FollowCamera {
         if(w<=0||h<=0)return false;
         double side=Math.min(32,w*.06);
         double top=h*(mini?.13:.26),bottom=h*.06;
-        double zoom=resetZoom?STREET_ZOOM:Math.max(STREET_ZOOM,map.zoom());
+        double zoom=Double.isFinite(manualZoom)?manualZoom:(resetZoom?STREET_ZOOM:Math.max(STREET_ZOOM,map.zoom()));
         double facing=Double.isFinite(heading)?(heading%360+360)%360:map.bearing();
         map.move(new Frame(lat,lon,zoom,facing,new double[]{side,top,side,bottom}));
         resetZoom=false;

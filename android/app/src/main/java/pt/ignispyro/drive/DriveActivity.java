@@ -89,7 +89,10 @@ public final class DriveActivity extends Activity {
     private LinearLayout chromeRoot;
     private FrameLayout mapStage;
     private LinearLayout mapActions;
-    private ImageButton mapSearchButton;
+    private LinearLayout mapLeftActions;
+    private AlertDialog feedbackDialog;
+    private final ExecutorService feedbackIo=Executors.newSingleThreadExecutor();
+    private boolean feedbackSending;
     private ImageButton gpsOverlay;
     private Dialog reportSheet;
     private android.widget.ImageView vehicleOverlay;
@@ -403,10 +406,16 @@ public final class DriveActivity extends Activity {
         LinearLayout.LayoutParams reportSize=new LinearLayout.LayoutParams(dp(52),dp(52));
         reportSize.topMargin=dp(12);
         mapActions.addView(reportFab(),reportSize);
-        FrameLayout.LayoutParams searchPosition=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.START);
-        searchPosition.setMargins(dp(12),dp(12),dp(12),0);
-        mapSearchButton=searchFab();
-        stage.addView(mapSearchButton,searchPosition);
+        mapLeftActions=new LinearLayout(this);
+        mapLeftActions.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout.LayoutParams leftPosition=new FrameLayout.LayoutParams(dp(48),-2,Gravity.TOP|Gravity.START);
+        leftPosition.setMargins(dp(12),dp(12),dp(12),0);
+        mapLeftActions.addView(searchFab(),new LinearLayout.LayoutParams(dp(48),dp(48)));
+        LinearLayout.LayoutParams plusSize=new LinearLayout.LayoutParams(dp(48),dp(44));plusSize.topMargin=dp(12);
+        mapLeftActions.addView(zoomButton(true),plusSize);
+        LinearLayout.LayoutParams minusSize=new LinearLayout.LayoutParams(dp(48),dp(44));minusSize.topMargin=dp(4);
+        mapLeftActions.addView(zoomButton(false),minusSize);
+        stage.addView(mapLeftActions,leftPosition);
         FrameLayout.LayoutParams floating=new FrameLayout.LayoutParams(-2,-2,Gravity.END|Gravity.CENTER_VERTICAL);
         floating.setMarginEnd(dp(6));
         stage.addView(mapActions,floating);
@@ -441,6 +450,9 @@ public final class DriveActivity extends Activity {
         Button incidentList=button(incidentControls,incidentEnglish()?"Incidents on the map":"Incidentes no mapa",this::listRoadIncidents);
         incidentList.setMinHeight(dp(48));
         mapPanel.addView(incidentControls);
+        LinearLayout feedbackControls=new LinearLayout(this);
+        button(feedbackControls,incidentEnglish()?"Rate the app":"Avaliar a app",this::showFeedback);
+        mapPanel.addView(feedbackControls);
         section("Navegação",false);
         LinearLayout vehicleControls=new LinearLayout(this);
         vehicleButton=button(vehicleControls,"Veículo: "+VEHICLES[vehicle],this::chooseVehicle);
@@ -1152,6 +1164,107 @@ public final class DriveActivity extends Activity {
         new AlertDialog.Builder(this).setTitle(details[0]).setMessage(details[2])
             .setPositiveButton(en?"Close":"Fechar",null).show();
     }
+    private void showFeedback(){
+        if(!foreground||miniMap)return;
+        if(feedbackDialog!=null&&feedbackDialog.isShowing())return;
+        dismissMapPanel();
+        boolean en=incidentEnglish();
+        final String[] questions=en?new String[]{"Interface","GPS and location","Navigation and directions","Alerts and traffic","Overall"}:
+            new String[]{"Interface","GPS e localização","Navegação e instruções","Alertas e trânsito","Avaliação geral"};
+        LinearLayout form=new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(18),dp(10),dp(18),dp(6));
+        TextView info=new TextView(this);
+        info.setText(en?"Optional and anonymous. No GPS, account or device ID is sent. Do not include personal data. Only answer when parked or as a passenger.":
+            "Opcional e anónima. Não envia GPS, conta nem identificador do dispositivo. Não incluas dados pessoais. Responde só se estiveres parado ou se fores passageiro.");
+        form.addView(info);
+        TextView scale=new TextView(this);
+        scale.setText(en?"1 = poor · 5 = very good · — = not used":"1 = fraco · 5 = muito bom · — = não utilizei");
+        scale.setPadding(0,dp(8),0,dp(4));form.addView(scale);
+        final Integer[] ratings=new Integer[5];
+        final boolean[] answered=new boolean[5];
+        for(int i=0;i<questions.length;i++){
+            int question=i;
+            boolean canSkip=i!=0&&i!=4;
+            TextView label=new TextView(this);label.setText(questions[i]);
+            label.setPadding(0,dp(5),0,0);form.addView(label);
+            android.widget.RadioGroup row=new android.widget.RadioGroup(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);form.addView(row,new LinearLayout.LayoutParams(-1,-2));
+            for(int score=1;score<=(canSkip?6:5);score++){
+                final int choice=score;
+                android.widget.RadioButton opt=new android.widget.RadioButton(this);
+                opt.setId(View.generateViewId());opt.setText(score==6?"—":Integer.toString(score));
+                opt.setTextSize(12);opt.setPadding(0,0,0,0);opt.setMinWidth(0);opt.setMinimumWidth(0);opt.setMinHeight(dp(44));
+                opt.setContentDescription(questions[i]+": "+(score==6?(en?"Not used":"Não utilizei"):score+" "+(en?"of 5":"de 5")));
+                row.addView(opt,new android.widget.RadioGroup.LayoutParams(0,-2,1));
+                opt.setOnClickListener(v->{ratings[question]=choice==6?null:choice;answered[question]=true;});
+            }
+        }
+        EditText suggestion=new EditText(this);
+        suggestion.setHint(en?"Suggestion (optional)":"Sugestão (opcional)");
+        suggestion.setContentDescription(en?"Suggestion (optional)":"Sugestão (opcional)");
+        suggestion.setMinLines(2);suggestion.setMaxLines(4);
+        suggestion.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        suggestion.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(FeedbackService.TEXT_LIMIT)});
+        form.addView(suggestion,new LinearLayout.LayoutParams(-1,-2));
+        android.widget.RadioGroup safe=new android.widget.RadioGroup(this);
+        safe.setOrientation(LinearLayout.VERTICAL);
+        android.widget.RadioButton parked=new android.widget.RadioButton(this);
+        parked.setId(View.generateViewId());parked.setText(en?"I’m parked":"Estou parado");
+        android.widget.RadioButton passenger=new android.widget.RadioButton(this);
+        passenger.setId(View.generateViewId());passenger.setText(en?"I’m a passenger":"Sou passageiro");
+        safe.addView(parked);safe.addView(passenger);form.addView(safe);
+        TextView status=new TextView(this);status.setPadding(0,dp(4),0,dp(4));form.addView(status);
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        FeedbackService.Draft draft=new FeedbackService.Draft();
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(en?"Rate the app":"Avaliar a app")
+            .setView(scroll).setNegativeButton(en?"Close":"Fechar",null).setPositiveButton(en?"Submit":"Enviar",null).create();
+        feedbackDialog=dialog;
+        dialog.setOnDismissListener(d->{if(feedbackDialog==dialog)feedbackDialog=null;});
+        dialog.setOnShowListener(d->{
+            Button send=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            send.setOnClickListener(v->{
+                if(feedbackSending||!foreground||miniMap)return;
+                for(boolean answer:answered)if(!answer){
+                    status.setText(en?"Answer all five questions. Select — if not used.":"Responde às cinco perguntas. Escolhe — quando não utilizaste.");
+                    return;
+                }
+                boolean asPassenger=passenger.isChecked(),asParked=parked.isChecked();
+                if(!FeedbackService.allowed(asParked,asPassenger,reportMotion())){
+                    status.setText(en?"Only send when parked or as a passenger.":"Envia só se estiveres parado ou se fores passageiro.");
+                    return;
+                }
+                FeedbackService.Payload submission=draft.prepare(ratings,suggestion.getText().toString(),BuildConfig.VERSION_NAME);
+                if(submission==null){status.setText(en?"Check the ratings and suggestion.":"Revê as classificações e a sugestão.");return;}
+                feedbackSending=true;send.setEnabled(false);
+                status.setText(en?"Sending…":"A enviar…");
+                feedbackIo.submit(()->{
+                    try{
+                        FeedbackService.send(BuildConfig.ROUTING_BASE,submission);
+                        runOnUiThread(()->{
+                            feedbackSending=false;
+                            if(isDestroyed()||!foreground||miniMap||!dialog.isShowing())return;
+                            dialog.dismiss();
+                            new AlertDialog.Builder(this).setTitle(en?"Thank you":"Obrigado")
+                                .setMessage(en?"Your feedback was received.":"A tua avaliação foi recebida.")
+                                .setPositiveButton(en?"Close":"Fechar",null).show();
+                        });
+                    }catch(Exception e){
+                        runOnUiThread(()->{
+                            feedbackSending=false;
+                            if(isDestroyed()||!foreground||miniMap||!dialog.isShowing())return;
+                            send.setEnabled(true);
+                            int code=e instanceof FeedbackService.Error?((FeedbackService.Error)e).status:0;
+                            status.setText(code==429?(en?"Limit reached. Try later.":"Limite atingido. Tenta mais tarde."):
+                                code==400?(en?"Feedback not accepted. Remove any personal details and check the answers.":"Avaliação não aceite. Retira eventuais dados pessoais e revê as respostas."):
+                                (en?"Could not send. You can try again.":"Não foi possível enviar. Podes tentar novamente."));
+                        });
+                    }
+                });
+            });
+        });
+        dialog.show();
+    }
+
     private void dismissMapPanel(){if(mapOptions!=null)mapOptions.dismiss();}
     private void toggleMapPanel(){
         if(mapOptions!=null&&mapOptions.isShowing()){mapOptions.dismiss();return;}
@@ -1523,6 +1636,32 @@ public final class DriveActivity extends Activity {
         if(point==null){voiceToast("Seleciona um ponto em Portugal ou Espanha peninsular.");return;}
         selectMapPoint(point,null,false);
     }
+    private Button zoomButton(boolean plus){
+        boolean en=incidentEnglish();
+        Button button=new Button(this);
+        button.setText(plus?"+":"−");button.setTextSize(25);button.setTextColor(Color.WHITE);
+        button.setPadding(0,0,0,dp(2));button.setMinWidth(0);button.setMinimumWidth(0);
+        button.setMinHeight(0);button.setMinimumHeight(0);button.setGravity(Gravity.CENTER);
+        button.setContentDescription(plus?(en?"Zoom in":"Aproximar mapa"):(en?"Zoom out":"Afastar mapa"));
+        button.setElevation(dp(4));
+        GradientDrawable fill=new GradientDrawable();fill.setColor(0xe6112536);fill.setCornerRadius(dp(12));
+        fill.setStroke(dp(1),0xaaFFFFFF);
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x44FFFFFF),fill,null));
+        button.setOnClickListener(v->changeMapZoom(plus?1:-1));
+        return button;
+    }
+    private void changeMapZoom(int direction){
+        if(!foreground||miniMap||map==null)return;
+        double current=map.getCameraPosition().zoom;
+        double zoom=FollowCamera.stepZoom(current,map.getMinZoomLevel(),map.getMaxZoomLevel(),direction);
+        if(!Double.isFinite(zoom)||zoom==current)return;
+        // A button is not a GPS fix and does not cancel tracking, voice or route progress.
+        if(tracking&&followCamera.following())followCamera.zoomChoice(zoom);
+        map.moveCamera(CameraUpdateFactory.zoomTo(zoom));
+    }
+
+
     private ImageButton searchFab(){
         ImageButton button=new ImageButton(this);
         button.setContentDescription(incidentEnglish()?"Search for an address or coordinates":"Pesquisar morada ou coordenadas");
@@ -2213,7 +2352,7 @@ public final class DriveActivity extends Activity {
             if(map!=null&&mapStage.getWidth()>0&&mapStage.getHeight()>0&&followCamera.following()&&
                 !selectReportPin&&lastApproxCamera!=coarse){
                 CameraPosition next=new CameraPosition.Builder(map.getCameraPosition())
-                    .target(new LatLng(coarse.lat,coarse.lon)).zoom(coarse.zoom())
+                    .target(new LatLng(coarse.lat,coarse.lon)).zoom(followCamera.approximateZoom(coarse.zoom()))
                     .bearing(0).tilt(0).padding(new double[]{0,0,0,0}).build();
                 map.moveCamera(CameraUpdateFactory.newCameraPosition(next));
                 lastApproxCamera=coarse;
@@ -2268,12 +2407,13 @@ public final class DriveActivity extends Activity {
         setMiniMap(inPip);
     }
     private void setMiniMap(boolean enabled){
-        if(mapSearchButton!=null)mapSearchButton.setVisibility(enabled?View.GONE:View.VISIBLE);
+        if(mapLeftActions!=null)mapLeftActions.setVisibility(enabled?View.GONE:View.VISIBLE);
         if(miniMap==enabled||chromeRoot==null)return;
         miniMap=enabled;
         if(enabled){
             selectReportPin=false; gpsUi.removeCallbacks(expireReportPin);
             if(reportSheet!=null)reportSheet.dismiss();
+            if(feedbackDialog!=null)feedbackDialog.dismiss();
             dismissMapPanel();
             for(int i=0;i<chromeRoot.getChildCount();i++){
                 View view=chromeRoot.getChildAt(i);
@@ -2405,7 +2545,7 @@ public final class DriveActivity extends Activity {
         if(mapResumed){mapView.onPause();mapResumed=false;}
         mapView.onStop();super.onStop();
     }
-    @Override public void onDestroy(){ ++routeGeneration; ++addressGeneration; addressIo.shutdownNow(); routes.shutdownNow(); etaIo.shutdownNow(); communityIo.shutdownNow(); fireIo.shutdownNow(); if(speech!=null){speech.shutdown();speech=null;} mapView.onDestroy(); super.onDestroy(); }
+    @Override public void onDestroy(){ ++routeGeneration; ++addressGeneration; addressIo.shutdownNow(); feedbackIo.shutdownNow(); routes.shutdownNow(); etaIo.shutdownNow(); communityIo.shutdownNow(); fireIo.shutdownNow(); if(speech!=null){speech.shutdown();speech=null;} mapView.onDestroy(); super.onDestroy(); }
     @Override public void onLowMemory(){ super.onLowMemory(); mapView.onLowMemory(); }
     @Override public void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out); mapView.onSaveInstanceState(out); out.putBoolean("hybrid",hybrid); out.putBoolean("showTraffic",showTraffic);
