@@ -22,5 +22,6 @@ final class FreeGps {
         return new double[]{Math.max(-32,west0-0.5),Math.max(27,south0-0.5),
             Math.min(5,west0+1),Math.min(45,south0+1)};
     }
+    boolean alreadySeen(long stamp){return lastTime>0&&stamp<=lastTime;}
     void reset(){lastTime=0;}
 }

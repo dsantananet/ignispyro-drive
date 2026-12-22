@@ -69,7 +69,7 @@ public final class DriveActivity extends Activity {
     private MapLibreMap map;
     private final ExecutorService routes = Executors.newSingleThreadExecutor();
     private Button routeButton, followButton;
-    private LinearLayout destinationControls, routeControls;
+    private LinearLayout destinationControls, routeControls, mapPanel;
     private static final int GPS_PERMISSION=482;
     private boolean foreground, tracking, findingOrigin;
     private boolean freeTracking, freeCentered;
@@ -79,8 +79,15 @@ public final class DriveActivity extends Activity {
     private double freeHeading=Double.NaN;
     private final FreeGps freeGps=new FreeGps();
     private static final String[] VEHICLES={"Carro","Mota","Carrinha","Camião"};
-    private static final int GPS_ORIGIN=1, GPS_FOLLOW=2, GPS_REPORT=3, GPS_FREE=4;
-    private int pendingGps;
+    private static final int GPS_ORIGIN=GpsDispatch.ORIGIN, GPS_FOLLOW=GpsDispatch.ROUTE,
+        GPS_REPORT=GpsDispatch.REPORT, GPS_FREE=GpsDispatch.FREE;
+    private final GpsPermissionFlow gpsPermission=new GpsPermissionFlow();
+    private final GpsPermissionFlow.Host gpsHost=new GpsPermissionFlow.Host(){
+        @Override public void request(){requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION},GPS_PERMISSION);}
+        @Override public void perform(int action){performGps(action);}
+        @Override public void denied(int action){gpsDenied(action);}
+    };
     private final Runnable originTimeout=()->{ if(findingOrigin)stopFindingOrigin("GPS não localizado. Toca na partida no mapa."); };
     private Progress gpsProgress;
     private Progress.Point fix;
@@ -91,7 +98,7 @@ public final class DriveActivity extends Activity {
         fix=null;
         if(recenterButton!=null)recenterButton.setEnabled(false);
         if(map!=null)map.getStyle(this::drawPosition);
-        this.routingStatus.setText(freeTracking?"Sem posição GPS recente. Posição desconhecida.":"Sem atualização GPS recente. Instruções em pausa.");
+        this.routingStatus.setText(freeTracking?"Sem posição GPS recente. Aguarda ao ar livre.":"Sem atualização GPS recente. Instruções em pausa.");
     };
     private final LocationListener listener=new LocationListener() {
         @Override public void onLocationChanged(Location location) { onFix(location); }
@@ -157,12 +164,12 @@ public final class DriveActivity extends Activity {
         LinearLayout banner = new LinearLayout(this);
         banner.setBackgroundColor(NAVY);
         banner.setGravity(Gravity.CENTER_VERTICAL);
-        banner.setPadding(dp(12), dp(6), dp(12), dp(6));
+        banner.setPadding(dp(10), dp(2), dp(10), dp(2));
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.ignispyro_logo);
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         logo.setContentDescription("IGNISPYRO");
-        banner.addView(logo, new LinearLayout.LayoutParams(dp(54),dp(45)));
+        banner.addView(logo, new LinearLayout.LayoutParams(dp(44),dp(36)));
         ImageView icon = new ImageView(this);
         icon.setImageResource(R.drawable.ignispyro_drive);
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -175,9 +182,12 @@ public final class DriveActivity extends Activity {
         banner.addView(title);
         root.addView(banner);
 
+        mapPanel=new LinearLayout(this);
+        mapPanel.setOrientation(LinearLayout.VERTICAL);
+        mapPanel.setVisibility(android.view.View.GONE);
         LinearLayout controls = new LinearLayout(this);
         controls.setGravity(Gravity.CENTER);
-        root.addView(controls);
+        mapPanel.addView(controls);
         button(controls,"Ibéria", () -> center(40.0,-5.0,5.0));
         button(controls,"Portugal", () -> center(39.6,-8.0,7.3));
         button(controls,"Espanha", () -> center(40.2,-3.6,7.3));
@@ -193,7 +203,7 @@ public final class DriveActivity extends Activity {
         notice = new TextView(this);
         notice.setText("A carregar mapa de Portugal e Espanha…");
         notice.setTextSize(12); notice.setPadding(dp(12),dp(3),dp(12),dp(3));
-        root.addView(notice);
+        mapPanel.addView(notice);
         LinearLayout trafficControls=new LinearLayout(this);
         trafficControls.setGravity(Gravity.CENTER_VERTICAL);
         trafficButton=button(trafficControls,showTraffic?"Ocultar trânsito":"Trânsito",this::toggleTraffic);
@@ -203,7 +213,7 @@ public final class DriveActivity extends Activity {
         trafficStatus.setText(showTraffic?"A preparar trânsito TomTom":"Trânsito desligado");
         trafficStatus.setPadding(dp(6),0,dp(9),0);
         trafficControls.addView(trafficStatus,new LinearLayout.LayoutParams(0,-2,3f));
-        root.addView(trafficControls);
+        mapPanel.addView(trafficControls);
         LinearLayout communityControls=new LinearLayout(this);
         button(communityControls,"Reportar",this::chooseReport);
         communityLiveButton=button(communityControls,"Relatos ao vivo",this::toggleFreeCommunity);
@@ -211,18 +221,20 @@ public final class DriveActivity extends Activity {
         communityStatus=new TextView(this);communityStatus.setTextSize(12);
         communityStatus.setText("Relatos comunitários por confirmar");
         communityControls.addView(communityStatus,new LinearLayout.LayoutParams(0,-2,3f));
-        root.addView(communityControls);
+        mapPanel.addView(communityControls);
+        LinearLayout vehicleControls=new LinearLayout(this);
+        vehicleButton=button(vehicleControls,"Veículo: "+VEHICLES[vehicle],this::chooseVehicle);
+        mapPanel.addView(vehicleControls);
+        root.addView(mapPanel);
 
         routingStatus = new TextView(this);
         routingStatus.setPadding(dp(12),dp(4),dp(12),dp(4));
         routingStatus.setText(BuildConfig.ROUTING_BASE.isEmpty()
             ? "Navegação indisponível: servidor de rotas por configurar."
-            : "Planeia um percurso rodoviário dentro da aplicação.");
+            : "Escolhe Condução livre ou Navegar.");
         root.addView(routingStatus);
         LinearLayout routing = new LinearLayout(this);
         routing.setGravity(Gravity.CENTER);
-        routeButton = button(routing,"Nova rota", this::chooseRoute);
-        routeButton.setEnabled(false);
         stepsButton = button(routing,"Instruções", this::showSteps);
         stepsButton.setEnabled(false);
         followButton=button(routing,"Iniciar navegação",this::toggleFollowing);
@@ -230,11 +242,14 @@ public final class DriveActivity extends Activity {
         button(routing,"Limpar", this::clearRoute);
         root.addView(routing);
         routeControls=routing;
+        routeControls.setVisibility(android.view.View.GONE);
         LinearLayout freeControls=new LinearLayout(this);
         freeButton=button(freeControls,"Condução livre",this::toggleFree);
-        vehicleButton=button(freeControls,VEHICLES[vehicle],this::chooseVehicle);
+        routeButton=button(freeControls,"Navegar",this::chooseRoute);routeButton.setEnabled(false);
         recenterButton=button(freeControls,"Recentrar",this::recenterFree);
+        button(freeControls,"Menu do mapa",this::toggleMapPanel);
         freeButton.setEnabled(false);recenterButton.setEnabled(false);
+        recenterButton.setVisibility(android.view.View.GONE);
         root.addView(freeControls);
         destinationControls=new LinearLayout(this);
         button(destinationControls,"Pesquisar localidade de destino",this::searchDestination);
@@ -246,6 +261,7 @@ public final class DriveActivity extends Activity {
             styleReady = false;
             hybridButton.setEnabled(false);
             notice.setText("Mapa indisponível. Verifica a ligação à Internet.");
+            routingStatus.setText("Mapa indisponível. Verifica a ligação.");
             trafficButton.setEnabled(false);
         });
         mapView.getMapAsync(ready -> {
@@ -559,26 +575,32 @@ public final class DriveActivity extends Activity {
         }
         return false;
     }
+    private void toggleMapPanel(){
+        mapPanel.setVisibility(mapPanel.getVisibility()==android.view.View.VISIBLE?android.view.View.GONE:android.view.View.VISIBLE);
+    }
     private void chooseRoute() {
         selectReportPin=false;
         stopReportGps();
         clearRoute();
+        routeControls.setVisibility(android.view.View.VISIBLE);
+        mapPanel.setVisibility(android.view.View.GONE);
         selecting = true;
         routingStatus.setText("A procurar partida por GPS. Ou toca na partida no mapa.");
         requestGps(GPS_ORIGIN);
     }
     private void clearRoute() {
         ++routeGeneration;
-        pendingGps=0;
+        gpsPermission.cancel();
         stopFindingOrigin(null);
         stopFollowing(null);
         followButton.setEnabled(false);
+        routeControls.setVisibility(android.view.View.GONE);
         destinationControls.setVisibility(android.view.View.GONE);
         selecting = false;
         currentRoute = null; origin = null; destination = null;
         stepsButton.setEnabled(false);
         routingStatus.setText(RouteService.isValidBase(BuildConfig.ROUTING_BASE)
-            ? "Escolhe Nova rota para começar."
+            ? "Escolhe Navegar para criar uma rota."
             : "Navegação indisponível: servidor de rotas por configurar.");
         if (map != null) map.getStyle(this::drawRoute);
     }
@@ -594,7 +616,7 @@ public final class DriveActivity extends Activity {
             return true;
         }
         if (origin == null) {
-            pendingGps=0;
+            gpsPermission.cancel();
             stopFindingOrigin(null);
             origin = selected;
             destinationControls.setVisibility(android.view.View.VISIBLE);
@@ -712,41 +734,33 @@ public final class DriveActivity extends Activity {
         requestGps(GPS_FOLLOW);
     }
     private void requestGps(int action){
-        if(!foreground)return;
-        if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED){
-            performGps(action);
-            return;
-        }
-        pendingGps=action;
-        requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION},GPS_PERMISSION);
+        gpsPermission.begin(action,foreground,hasPrecisePermission(),gpsHost);
+    }
+    private boolean hasPrecisePermission(){
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;
     }
     private void resumeGpsPermission(){
-        if(!foreground||pendingGps==0||
-           checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)return;
-        int action=pendingGps;
-        pendingGps=0;
-        performGps(action);
+        gpsPermission.resume(foreground,hasPrecisePermission(),gpsHost);
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
-        if(code!=GPS_PERMISSION||pendingGps==0)return;
-        if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED)
-            resumeGpsPermission();
-        else{
-            int action=pendingGps; pendingGps=0;
-            if(action==GPS_FREE && !tracking && !selecting)startFree();
+        if(code==GPS_PERMISSION)gpsPermission.result(foreground,hasPrecisePermission(),gpsHost);
+    }
+    private void gpsDenied(int action){
         if(action==GPS_REPORT)setCommunityMessage("GPS sem permissão. Reporta com um ponto no mapa.");
-            else routingStatus.setText(action==GPS_FREE?"Condução livre requer localização precisa durante a utilização.":
-                action==GPS_ORIGIN?"GPS sem permissão. Toca na partida no mapa.":
-                action==GPS_REPORT?"Autoriza localização precisa ou usa um ponto no mapa.":
-                "Autoriza a localização precisa durante a utilização para navegar.");
-        }
+        else routingStatus.setText(action==GPS_FREE?"Condução livre requer localização precisa durante a utilização.":
+            action==GPS_ORIGIN?"GPS sem permissão. Toca na partida no mapa.":
+            "Autoriza a localização precisa durante a utilização para navegar.");
     }
     private void performGps(int action){
-        if(action==GPS_REPORT && reportType!=null && !tracking)startReportGps();
-        if(action==GPS_ORIGIN && selecting && origin==null)startFindingOrigin();
-        if(action==GPS_FOLLOW && currentRoute!=null && gpsProgress!=null && gpsProgress.isUsable())startFollowing();
+        switch(GpsDispatch.select(action,tracking,selecting,origin==null,reportType!=null,
+            currentRoute!=null && gpsProgress!=null && gpsProgress.isUsable())){
+            case REPORT: startReportGps(); break;
+            case ORIGIN: startFindingOrigin(); break;
+            case ROUTE: startFollowing(); break;
+            case FREE: startFree(); break;
+            default: break;
+        }
     }
     private void startFindingOrigin(){
         gps=(LocationManager)getSystemService(LOCATION_SERVICE);
@@ -807,13 +821,14 @@ public final class DriveActivity extends Activity {
         tracking=false;
         boolean wasFree=freeTracking;
         freeTracking=false;freeCentered=false;freeHeading=Double.NaN;freeGps.reset();
-        if(wasFree&&routeControls!=null)routeControls.setVisibility(android.view.View.VISIBLE);
+        if(wasFree&&routeControls!=null)routeControls.setVisibility(currentRoute==null?android.view.View.GONE:android.view.View.VISIBLE);
+        if(wasFree&&routeButton!=null)routeButton.setVisibility(android.view.View.VISIBLE);
         freeCommunity=false;
         if(communityLiveButton!=null){communityLiveButton.setText("Relatos ao vivo");communityLiveButton.setVisibility(android.view.View.GONE);}
         if(wasFree&&foreground){gpsUi.removeCallbacks(reportsTick);gpsUi.post(reportsTick);}
         if(wasFree&&map!=null)map.getStyle(this::drawRoute);
         if(freeButton!=null)freeButton.setText("Condução livre");
-        if(recenterButton!=null)recenterButton.setEnabled(false);
+        if(recenterButton!=null){recenterButton.setEnabled(false);recenterButton.setVisibility(android.view.View.GONE);}
         gpsUi.removeCallbacks(gpsTimeout);
         if(gps!=null) {
             try { gps.removeUpdates(listener); } catch(SecurityException ignored) {}
@@ -883,13 +898,19 @@ public final class DriveActivity extends Activity {
             freeTracking=true;freeCentered=true;tracking=true;freeGps.reset();
             freeButton.setText("Parar GPS");
             routeControls.setVisibility(android.view.View.GONE);
+            routeButton.setVisibility(android.view.View.GONE);
+            recenterButton.setVisibility(android.view.View.VISIBLE);
+            mapPanel.setVisibility(android.view.View.GONE);
             communityLiveButton.setVisibility(android.view.View.VISIBLE);
             setCommunityMessage("Relatos ao vivo opcionais durante GPS.");
             map.getStyle(this::drawRoute);
-            routingStatus.setText("Condução livre: a aguardar posição GPS precisa.");
+            routingStatus.setText("Condução livre ativa · à espera de GPS preciso. Não precisa de destino.");
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             gps.requestLocationUpdates(LocationManager.GPS_PROVIDER,1000,0f,listener);
             gpsUi.postDelayed(gpsTimeout,8500);
+            Location recent=gps.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+            if(recent!=null && FreeGps.precise(recent.hasAccuracy()?recent.getAccuracy():Double.NaN,
+                recent.getElapsedRealtimeNanos()/1_000_000,SystemClock.elapsedRealtime()))onFreeFix(recent);
         }catch(SecurityException|IllegalArgumentException ex){
             stopFollowing("GPS indisponível ou localização precisa não autorizada.");
         }
@@ -898,11 +919,14 @@ public final class DriveActivity extends Activity {
         if(!foreground||!freeTracking||map==null)return;
         long stamp=location.getElapsedRealtimeNanos()/1_000_000;
         long now=SystemClock.elapsedRealtime();
+        if(freeGps.alreadySeen(stamp))return;
         if(!freeGps.accept(location.getLongitude(),location.getLatitude(),
             location.hasAccuracy()?location.getAccuracy():Double.NaN,stamp,now)){
             fix=null;recenterButton.setEnabled(false);
             map.getStyle(this::drawPosition);
-            routingStatus.setText("GPS sem precisão suficiente. Posição desconhecida.");
+            routingStatus.setText(location.hasAccuracy()&&location.getAccuracy()>35?
+                "GPS recebido com precisão de ±"+Math.round(location.getAccuracy())+" m. Aguarda melhor sinal.":
+                "Sem posição GPS recente ou válida. Aguarda melhor sinal.");
             return;
         }
         fix=new Progress.Point(location.getLongitude(),location.getLatitude());
@@ -936,7 +960,7 @@ public final class DriveActivity extends Activity {
     private void chooseVehicle(){
         new AlertDialog.Builder(this).setTitle("Veículo no mapa (só ícone)")
             .setSingleChoiceItems(VEHICLES,vehicle,(dialog,index)->{
-                vehicle=index;vehicleButton.setText(VEHICLES[vehicle]);
+                vehicle=index;vehicleButton.setText("Veículo: "+VEHICLES[vehicle]);
                 getPreferences(MODE_PRIVATE).edit().putInt("vehicle",vehicle).apply();
                 if(map!=null)map.getStyle(this::drawPosition);
                 dialog.dismiss();
