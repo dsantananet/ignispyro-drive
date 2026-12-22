@@ -104,9 +104,21 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
         String name=profile!=null&&!profile.name.isEmpty()?profile.name:tr("Sessão Google ativa","Signed in with Google");
         String email=profile!=null?profile.email:"";
         closeProfileDialog();
-        profileDialog=new AlertDialog.Builder(activity).setTitle(tr("Dados da conta","Account details"))
-            .setMessage(email.isEmpty()?name:name+"\n"+email)
-            .setNegativeButton(tr("Fechar","Close"),null).show();
+        boolean missing=profile==null||profile.name.isEmpty();
+        AlertDialog.Builder details=new AlertDialog.Builder(activity).setTitle(tr("Dados da conta","Account details"))
+            .setMessage(missing?tr("Nesta sessão antiga não tenho o teu nome nem avatar. Atualiza o perfil escolhendo a mesma conta Google. Não apaga os favoritos locais nem os da nuvem.",
+                "This older session does not include your name or avatar. Refresh the profile by choosing the same Google account. This does not delete favourites on the device or in the cloud."):
+                (email.isEmpty()?name:name+"\n"+email))
+            .setNegativeButton(tr("Fechar","Close"),null);
+        if(missing){
+            long stamp=epoch;
+            details.setPositiveButton(tr("Atualizar perfil da conta","Refresh account profile"),(d,w)->{
+                if(!currentCloud(stamp))return;
+                ++operation;busy=true;epoch=0;reviewed=null;merge=null;clearProfileUi();host.hideAccountPins();
+                account.signIn(this);
+            });
+        }
+        profileDialog=details.show();
     }
     @Override public void signedIn(long sessionEpoch){
         if(closed)return;

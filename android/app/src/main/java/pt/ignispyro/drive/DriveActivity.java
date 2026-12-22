@@ -124,6 +124,8 @@ public final class DriveActivity extends Activity {
     private FavoriteBook favorites;
     private Dialog favoriteDialog;
     private FavoriteAccountFeature accountFavorites;
+    private PrivatePoiFeature privatePoi;
+    private static final String PRIVATE_POI="ignispyro-private-poi";
     private ImageButton accountHeader;
     private AccountProfile accountProfile;
     private final AccountMapState accountMap=new AccountMapState();
@@ -311,6 +313,7 @@ public final class DriveActivity extends Activity {
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         MapLibre.getInstance(this);
+        privatePoi=new PrivatePoiFeature(this,()->{if(map!=null)map.getStyle(this::drawPrivatePoi);});
         hybrid = saved != null && saved.getBoolean("hybrid");
         showTraffic=saved==null || saved.getBoolean("showTraffic",true);
         favorites=FavoriteBook.decode(getPreferences(MODE_PRIVATE).getString("favorites-v1",""));
@@ -492,6 +495,17 @@ public final class DriveActivity extends Activity {
         LinearLayout feedbackControls=new LinearLayout(this);
         button(feedbackControls,incidentEnglish()?"Rate the app":"Avaliar a app",this::showFeedback);
         mapPanel.addView(feedbackControls);
+        Button poiMenu=new Button(this);
+        poiMenu.setText(incidentEnglish()?"Private points of interest":"Pontos de interesse privados");
+        poiMenu.setOnClickListener(v->{
+            if(!canChooseMapPoint())return;
+            if(mapOptions!=null)mapOptions.dismiss();
+            privatePoi.list(()->{
+                LatLng p=map.getCameraPosition().target;
+                if(p!=null)privatePoi.add(p.getLatitude(),p.getLongitude(),null);
+            });
+        });
+        mapPanel.addView(poiMenu);
         if(UpdateFeature.available()){
             updateFeature=new UpdateFeature(this,new UpdateHost(){
                 @Override public boolean foregroundForUpdates(){return foreground&&!miniMap;}
@@ -604,7 +618,7 @@ public final class DriveActivity extends Activity {
                 if(!trafficButton.isEnabled()) trafficStatus.setText("Trânsito indisponível");
                 else applyTraffic(style);
                 drawCommunity(style);
-                drawFrp(style);drawOfficial(style);drawFavoriteMarkers(style);drawAccountMarkers(style);drawSearchPin(style);
+                drawFrp(style);drawOfficial(style);drawFavoriteMarkers(style);drawAccountMarkers(style);drawPrivatePoi(style);drawSearchPin(style);
                 if(foreground){gpsUi.removeCallbacks(reportsTick);gpsUi.post(reportsTick);}
             });
         });
@@ -1392,7 +1406,7 @@ public final class DriveActivity extends Activity {
             submitReportPoint(reportType,selected.getLongitude(),selected.getLatitude(),pendingParked,pendingPassenger);
             return true;
         }
-        if (!selecting) return showSearchPin(selected)||showAccountMarker(selected)||showFavoriteMarker(selected)||showRoadDetails(selected)||showOfficialDetails(selected)||showFrpDetails(selected);
+        if (!selecting) return showSearchPin(selected)||showPrivatePoi(selected)||showAccountMarker(selected)||showFavoriteMarker(selected)||showRoadDetails(selected)||showOfficialDetails(selected)||showFrpDetails(selected);
         if (!RouteService.inIberia(selected.getLongitude(),selected.getLatitude())) {
             routingStatus.setText("Seleciona um ponto em Portugal ou Espanha peninsular.");
             return true;
@@ -1671,7 +1685,10 @@ public final class DriveActivity extends Activity {
         new AlertDialog.Builder(this).setTitle(place.name)
             .setMessage(en?"Private favourite · Saved only on this phone":"Favorito privado · Guardado só neste telemóvel")
             .setPositiveButton(en?"Navigate":"Navegar",(d,w)->navigateFavorite(place))
-            .setNeutralButton(en?"Edit":"Editar",(d,w)->editFavorite(place.slot))
+            .setNeutralButton(en?"Options":"Opções",(d,w)->new AlertDialog.Builder(this).setTitle(place.name)
+                .setItems(en?new String[]{"Edit favourite","Create private POI"}:new String[]{"Editar favorito","Criar ponto de interesse privado"},
+                    (a,i)->{if(i==0)editFavorite(place.slot);else if(canChooseMapPoint())privatePoi.add(place.lat,place.lon,place.name);})
+                .setNegativeButton(en?"Close":"Fechar",null).show())
             .setNegativeButton(en?"Close":"Fechar",null).show();
     }
 
@@ -1867,6 +1884,32 @@ public final class DriveActivity extends Activity {
         if(moveMap)center(p.lat,p.lon,Math.max(14.5,map.getCameraPosition().zoom));
         showMapPoint(p,name);
     }
+    @Override protected void onActivityResult(int requestCode,int resultCode,android.content.Intent data){
+        super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==PrivatePoiFeature.PICK&&privatePoi!=null)privatePoi.result(resultCode,data);
+    }
+    private void drawPrivatePoi(Style style){
+        java.util.ArrayList<Feature> marks=new java.util.ArrayList<>();
+        for(PrivatePoiBook.Place p:privatePoi.all()){
+            Feature f=Feature.fromGeometry(Point.fromLngLat(p.lon,p.lat));f.addStringProperty("poi-id",p.id);
+            marks.add(f);
+        }
+        FeatureCollection data=FeatureCollection.fromFeatures(marks);
+        GeoJsonSource existing=style.getSourceAs(PRIVATE_POI);if(existing!=null){existing.setGeoJson(data);return;}
+        style.addImage("private-poi-marker",FavoriteMarkers.make(4));
+        style.addSource(new GeoJsonSource(PRIVATE_POI,data));
+        style.addLayer(new SymbolLayer(PRIVATE_POI,PRIVATE_POI).withProperties(iconImage("private-poi-marker"),
+            iconAnchor(org.maplibre.android.style.layers.Property.ICON_ANCHOR_BOTTOM),iconAllowOverlap(true),iconIgnorePlacement(true)));
+    }
+    private boolean showPrivatePoi(LatLng selected){
+        if(!canChooseMapPoint())return false;
+        PointF p=map.getProjection().toScreenLocation(selected);
+        for(Feature f:map.queryRenderedFeatures(favoriteMarkerHit(p),PRIVATE_POI)){
+            var place=privatePoi.get(f.getStringProperty("poi-id"));
+            if(place!=null){privatePoi.details(place);return true;}
+        }
+        return false;
+    }
     private void drawSearchPin(Style style){
         FeatureCollection data=selectedSearchPoint==null?FeatureCollection.fromFeatures(new Feature[0]):
             FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(selectedSearchPoint.lon,selectedSearchPoint.lat)));
@@ -1890,8 +1933,8 @@ public final class DriveActivity extends Activity {
         if(!canChooseMapPoint())return;
         boolean en=incidentEnglish();
         String title=name==null?(en?"Point on the map":"Ponto no mapa"):name;
-        String[] options=en?new String[]{"Navigate from my GPS position","Set as route start","Set as route destination","Save to favourites","Copy coordinates","Remove pin"}:
-            new String[]{"Navegar a partir do meu GPS","Definir como partida","Definir como destino","Guardar nos favoritos","Copiar coordenadas","Retirar marcador"};
+        String[] options=en?new String[]{"Navigate from my GPS position","Set as route start","Set as route destination","Save to favourites","Copy coordinates","Remove pin","Create private POI"}:
+            new String[]{"Navegar a partir do meu GPS","Definir como partida","Definir como destino","Guardar nos favoritos","Copiar coordenadas","Retirar marcador","Criar ponto de interesse privado"};
         new AlertDialog.Builder(this).setTitle(title+"\n"+p.formatted()).setItems(options,(dialog,i)->{
             if(!canChooseMapPoint())return;
             LatLng position=new LatLng(p.lat,p.lon);
@@ -1911,6 +1954,7 @@ public final class DriveActivity extends Activity {
                     if(copy!=null){copy.setPrimaryClip(clip);voiceToast(en?"Coordinates copied":"Coordenadas copiadas");}
                     break;
                 case 5: selectedSearchPoint=null; selectedSearchLabel=null;map.getStyle(this::drawSearchPin);break;
+                case 6: privatePoi.add(p.lat,p.lon,name);break;
             }
         }).setNegativeButton(en?"Close":"Fechar",null).show();
     }
@@ -2695,7 +2739,8 @@ public final class DriveActivity extends Activity {
         if(mapResumed){mapView.onPause();mapResumed=false;}
         mapView.onStop();super.onStop();
     }
-    @Override public void onDestroy(){ ++routeGeneration; ++addressGeneration; gpsUi.removeCallbacks(expireAccountMap); if(accountFavorites!=null)accountFavorites.close(); if(updateFeature!=null)updateFeature.close(); addressIo.shutdownNow(); feedbackIo.shutdownNow(); routes.shutdownNow(); etaIo.shutdownNow(); communityIo.shutdownNow(); fireIo.shutdownNow(); if(speech!=null){speech.shutdown();speech=null;} mapView.onDestroy(); super.onDestroy(); }
+    @Override public void onDestroy(){ ++routeGeneration; ++addressGeneration; gpsUi.removeCallbacks(expireAccountMap); if(accountFavorites!=null)accountFavorites.close();
+        if(privatePoi!=null)privatePoi.close(); if(updateFeature!=null)updateFeature.close(); addressIo.shutdownNow(); feedbackIo.shutdownNow(); routes.shutdownNow(); etaIo.shutdownNow(); communityIo.shutdownNow(); fireIo.shutdownNow(); if(speech!=null){speech.shutdown();speech=null;} mapView.onDestroy(); super.onDestroy(); }
     @Override public void onLowMemory(){ super.onLowMemory(); mapView.onLowMemory(); }
     @Override public void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out); mapView.onSaveInstanceState(out); out.putBoolean("hybrid",hybrid); out.putBoolean("showTraffic",showTraffic);

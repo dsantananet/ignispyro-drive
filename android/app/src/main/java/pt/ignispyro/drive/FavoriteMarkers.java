@@ -28,7 +28,7 @@ final class FavoriteMarkers {
         pin.cubicTo(1.5f,8,8,2,17,2);pin.cubicTo(26,2,32.5f,8,32.5f,17);
         pin.cubicTo(32.5f,25,22,33,17,38);pin.close();
         p.setColor(0xBE101827);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2.5f);c.drawPath(pin,p);
-        p.setStyle(Paint.Style.FILL);p.setColor(slot==3?0xff172E46:0xff075985);c.drawPath(pin,p);
+        p.setStyle(Paint.Style.FILL);p.setColor(slot==3?0xff172E46:(slot==4?0xff426241:0xff075985));c.drawPath(pin,p);
         p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2.2f);p.setColor(Color.WHITE);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);
         c.drawPath(pin,p);
         if(slot==0){
@@ -39,6 +39,11 @@ final class FavoriteMarkers {
             c.drawRoundRect(9.5f,14.5f,24.5f,23,1.5f,1.5f,p);
             Path handle=new Path();handle.moveTo(14,14.5f);handle.lineTo(14,11);handle.lineTo(20,11);handle.lineTo(20,14.5f);c.drawPath(handle,p);
             c.drawLine(10,18.3f,24,18.3f,p);
+        }else if(slot==4){
+            c.drawRoundRect(9.5f,12f,24.5f,23f,2f,2f,p);
+            c.drawCircle(17f,17.5f,3.8f,p);
+            c.drawLine(13f,12f,15f,9f,p);
+            c.drawLine(15f,9f,20f,9f,p);
         }else if(slot==3){
             c.drawCircle(17f,17f,6f,p);
             c.drawLine(17f,8f,17f,12f,p);
