@@ -629,11 +629,11 @@ public final class DriveActivity extends Activity {
     }
     private ReportGate.Motion motionOf(Location position){
         if(position==null)return ReportGate.Motion.UNKNOWN;
-        double uncertainty=Double.NaN;
+        double speed=position.hasSpeed()?position.getSpeed():Double.NaN;
+        long stamp=reportStamp(position),now=SystemClock.elapsedRealtime();
         if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.O&&position.hasSpeedAccuracy())
-            uncertainty=position.getSpeedAccuracyMetersPerSecond();
-        return ReportGate.motion(position.hasSpeed()?position.getSpeed():Double.NaN,uncertainty,
-            reportStamp(position),SystemClock.elapsedRealtime());
+            return ReportGate.motion(speed,position.getSpeedAccuracyMetersPerSecond(),stamp,now);
+        return ReportGate.motion(speed,Double.NaN,stamp,now);
     }
     private void submitReportPoint(String type,double lon,double lat,boolean parked,boolean passenger){
         if(!foreground||posting||type==null)return;
