@@ -55,15 +55,15 @@ public final class GoogleAccountWireCheck {
         catch(GoogleSessionService.Error e){yes(e.status==400&&calls==before,"no exchange after nonce expiry");}
         try{GoogleSessionService.exchange(BASE,challenge,"malformed",NOW);throw new AssertionError("malformed token sent");}
         catch(GoogleSessionService.Error e){yes(e.status==400&&calls==before,"shape guard, not authentication");}
-        status=200;wire=accepted(ONE,NOW+1800);
+        status=201;wire=accepted(ONE,NOW+1800);
         var a=GoogleSessionService.exchange(BASE,challenge,GOOGLE_TOKEN,NOW);
         JSONObject request=request();
         yes(request.length()==3&&request.getString("challengeId").equals(ID)&&request.getString("idToken").equals(GOOGLE_TOKEN)&&request.getString("client").equals("android"),"ID token sent only to exchange");
         yes(a.usable(NOW)&&!a.usable(NOW+1800)&&a.token.equals(ONE),"short real relying-party token required");
         yes(call.getRequestProperty("Origin")==null,"native session does not set browser Origin");
-        status=201;
+        status=200;
         try{GoogleSessionService.exchange(BASE,challenge,GOOGLE_TOKEN,NOW);throw new AssertionError("incorrect success");}
-        catch(GoogleSessionService.Error e){yes(e.status==201,"only exact session success status accepted");}
+        catch(GoogleSessionService.Error e){yes(e.status==200&&GoogleQaDiagnostic.http("exchange",e).equals("exchange.http_200"),"only 201 session accepted and unanticipated 200 visible");}
         status=401;wire="{\"error\":\"invalid_google_credential\"}";
         try{GoogleSessionService.exchange(BASE,challenge,GOOGLE_TOKEN,NOW);throw new AssertionError("credential rejected");}
         catch(GoogleSessionService.Error e){yes(GoogleQaDiagnostic.http("exchange",e).equals("exchange.http_401.invalid_google_credential"),"allowlisted worker reason");}
@@ -72,6 +72,7 @@ public final class GoogleAccountWireCheck {
         catch(GoogleSessionService.Error e){yes(GoogleQaDiagnostic.http("exchange",e).equals("exchange.http_401"),"drop unknown reason");}
         yes(GoogleQaDiagnostic.credential("unexpected private text").equals("credential.other"),"drop unknown credential class");
         status=200;
+        status=201;
         byte[] envelope=a.privateEnvelope();
         JSONObject privateData=new JSONObject(new String(envelope,StandardCharsets.UTF_8));
         yes(privateData.length()==2&&!privateData.has("idToken")&&!privateData.has("accountId")&&privateData.getString("accessToken").equals(ONE),"vault payload excludes Google token and account");
@@ -83,7 +84,7 @@ public final class GoogleAccountWireCheck {
             accepted(ONE,NOW+1800).replace("\"Bearer\"","\"other\"")}){
             wire=invalid;
             try{GoogleSessionService.exchange(BASE,challenge,GOOGLE_TOKEN,NOW);throw new AssertionError("invalid session accepted");}
-            catch(GoogleSessionService.Error e){yes(e.status==502,"malformed acknowledgement rejected");}
+            catch(GoogleSessionService.Error e){yes(e.status==502&&GoogleQaDiagnostic.http("exchange",e).equals("exchange.http_502.session_schema"),"malformed acknowledgement rejected");}
         }
         wire=accepted(TWO,NOW+1800);
         var b=GoogleSessionService.exchange(BASE,challenge,GOOGLE_TOKEN,NOW);
@@ -104,6 +105,9 @@ public final class GoogleAccountWireCheck {
             try{GoogleSessionService.challenge(BASE,GOOGLE_CLIENT_FIXTURE,NOW);throw new AssertionError("failed auth accepted");}
             catch(GoogleSessionService.Error e){yes(e.status==code&&call.disconnected,"reject failure "+code);}
         }
+        yes(GoogleQaDiagnostic.http("exchange",new java.net.UnknownHostException("private host omitted")).equals("exchange.dns")," DNS label no raw exception");
+        yes(GoogleQaDiagnostic.http("exchange",new javax.net.ssl.SSLException("private metadata omitted")).equals("exchange.tls")," TLS label no raw exception");
+        yes(GoogleQaDiagnostic.http("exchange",new GoogleSessionService.Error(415)).equals("exchange.http_415"),"unexpected numeric statuses diagnosed");
         System.out.println("Google auth nonce, token boundaries, expiry, logout and mock HTTPS: "+checks+" checks passed");
     }
 }

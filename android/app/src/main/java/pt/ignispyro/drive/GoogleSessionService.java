@@ -55,9 +55,9 @@ final class GoogleSessionService {
     static Session exchange(String base,Challenge challenge,String googleIdToken,long now)throws Exception{
         if(challenge==null||!challenge.usable(now)||!GoogleAccountPolicy.idTokenShape(googleIdToken))throw new Error(400);
         JSONObject result=call(base,"POST","session",new JSONObject().put("client","android")
-            .put("challengeId",challenge.id).put("idToken",googleIdToken),null,200);
-        if(!Boolean.TRUE.equals(result.opt("authenticated"))||!"Bearer".equals(result.optString("tokenType")))throw new Error(502);
-        return buildSession(result,now);
+            .put("challengeId",challenge.id).put("idToken",googleIdToken),null,201);
+        if(!Boolean.TRUE.equals(result.opt("authenticated"))||!"Bearer".equals(result.optString("tokenType")))throw new Error(502,"session_schema");
+        try{return buildSession(result,now);}catch(Error invalid){throw new Error(502,"session_schema");}
     }
     static boolean status(String base,Session session,long now)throws Exception{
         if(session==null||!session.usable(now))return false;

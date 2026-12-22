@@ -5,18 +5,21 @@ final class GoogleQaDiagnostic {
     static String http(String stage, Exception failure){
         String prefix="challenge".equals(stage)?"challenge":"exchange";
         int status=failure instanceof GoogleSessionService.Error?((GoogleSessionService.Error)failure).status:0;
-        switch(status){
-            case 400: case 401: case 403: case 404: case 409: case 429: case 500: case 502: case 503:
-                String reason=((GoogleSessionService.Error)failure).reason;
-                switch(reason){
-                    case "not_available":case "origin":case "client":case "invalid_request":case "rate_limit":
-                    case "challenge_expired":case "invalid_google_credential":case "unavailable":
-                        return prefix+".http_"+status+"."+reason;
-                    default:return prefix+".http_"+status;
-                }
-            default:
-                return prefix+(failure instanceof java.net.SocketTimeoutException?".timeout":".unavailable");
+        if(status>=100&&status<=599){
+            String reason=((GoogleSessionService.Error)failure).reason;
+            switch(reason){
+                case "not_available":case "origin":case "client":case "invalid_request":case "rate_limit":
+                case "challenge_expired":case "invalid_google_credential":case "unavailable":case "session_schema":
+                    return prefix+".http_"+status+"."+reason;
+                default:return prefix+".http_"+status;
+            }
         }
+        if(failure instanceof java.net.SocketTimeoutException)return prefix+".timeout";
+        if(failure instanceof javax.net.ssl.SSLException)return prefix+".tls";
+        if(failure instanceof java.net.UnknownHostException)return prefix+".dns";
+        if(failure instanceof java.net.ConnectException)return prefix+".connect";
+        if(failure instanceof java.io.IOException)return prefix+".io";
+        return prefix+".unavailable";
     }
     static String credential(String type) {
         if(type==null)return "credential.other";
