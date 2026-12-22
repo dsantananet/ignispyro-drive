@@ -1,3 +1,4 @@
+import {createPublicGeocodeData,makeSQLPublicGeocodeStore} from './osm-geocode.mjs';
 import {handleGeocode} from './geocode.mjs';
 import {isOfficialFire,isOfficialFireInternal,createOfficialFireSnapshot,officialFireEdge} from './fire-fogos.mjs';
 import {isFireSatellite,isFireSatelliteInternal,createSatelliteSnapshot,satelliteEdge} from './fire-satellite.mjs';
@@ -10,9 +11,15 @@ const serviceError=status=>new Response(null,{status,headers:{'Cache-Control':'n
 export class DriveQuota {
   constructor(ctx,env){this.ctx=ctx;this.sql=ctx.storage.sql;this.satellite=createSatelliteSnapshot(ctx);this.fogos=createOfficialFireSnapshot(ctx,env);
     this.sql.exec('CREATE TABLE IF NOT EXISTS counter (month TEXT PRIMARY KEY, used INTEGER NOT NULL)');
+    this.geocodeEnabled=env?.GEOCODE_PROVIDER==='osm-public-beta';
+    this.geocode=null;
   }
   async fetch(req){
     const pathname=new URL(req.url).pathname;
+    if(pathname==='/internal/public-geocode'&&this.geocodeEnabled){
+     this.geocode??=createPublicGeocodeData({store:makeSQLPublicGeocodeStore(this.ctx.storage,this.sql)});
+     return this.geocode(req);
+    }
     if(isOfficialFireInternal(pathname))return this.fogos(req);
     if(isFireSatelliteInternal(pathname))return this.satellite(req);
     if(isCommunityInternal(pathname))return communityData(req,this.ctx,this.sql);
@@ -48,7 +55,8 @@ export function createWorker({fetcher=fetch,cache=()=>globalThis.caches?.default
   if(!ip) return serviceError(503);
   const rate=prefix=>env.DRIVE_CLIENT_RATE.limit({key:prefix+':'+ip});
   if(u.pathname==='/api/geocode'){
-   return handleGeocode(req,{origin:env.PUBLIC_ORIGIN,key:env.TOMTOM_API_KEY,rate:async()=>Boolean((await rate('geocode')).success),reserve:()=>reserve(env,'geocode')},fetcher);
+   return handleGeocode(req,{origin:env.PUBLIC_ORIGIN,key:env.TOMTOM_API_KEY,provider:env.GEOCODE_PROVIDER||'disabled',rate:async()=>Boolean((await rate('geocode')).success),reserve:()=>reserve(env,'geocode'),
+    osm:(query,language)=>env.DRIVE_QUOTA.get(env.DRIVE_QUOTA.idFromName('geocode')).fetch('https://quota.internal/internal/public-geocode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query,language})})},fetcher);
   }
   if(u.pathname==='/api/route'){
    return handleRoute(req,{

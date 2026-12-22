@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createWorker} from './worker.mjs';
 const origin='https://drive.example.org';
 let calls=0,mode='available',rate=true,budget=true;
-const env={PUBLIC_ORIGIN:origin,TOMTOM_API_KEY:'fake-only',
+const env={PUBLIC_ORIGIN:origin,GEOCODE_PROVIDER:'tomtom',TOMTOM_API_KEY:'fake-only',
  DRIVE_CLIENT_RATE:{limit:async({key})=>{assert.equal(key,'geocode:192.0.2.1');return {success:rate};}},
  DRIVE_QUOTA:{idFromName:name=>{assert.equal(name,'geocode');return name;},get:()=>({fetch:async(url)=>{assert.equal(new URL(url).pathname,'/geocode');return new Response(null,{status:budget?204:429});}})}
 };

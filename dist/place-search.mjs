@@ -4,6 +4,7 @@ const pointText=p=>p[1].toFixed(5)+','+p[0].toFixed(5);
 export function createPlaceSearch({getMap,canChoose,setRoutePoint,saveFavourite,favouriteAt}){
  const at=id=>document.getElementById(id);
  const mapEl=at('drive-map'),trigger=at('open-place-search'),panel=at('place-search'),form=at('place-query'),field=at('place-text');
+ const consent=at('place-public-consent');
  const status=at('place-status'),results=at('place-results'),actions=at('place-actions'),name=at('place-name');
  const fav=at('place-favourite'),favName=at('place-favourite-name'),favSlot=at('place-favourite-slot'),favNote=at('place-favourite-note');
  let selected=null,marker=null,timer=null,gesture=null,controller=null,ignoreClickUntil=0;
@@ -43,12 +44,14 @@ export function createPlaceSearch({getMap,canChoose,setRoutePoint,saveFavourite,
   const query=field.value.trim(),p=localPoint(query);
   if(p){getMap()?.freeGPS?.focus(p);select(p,query,true);return;}
   if(query.length<3){status.textContent='Escreve pelo menos três caracteres.';return;}
-  const ac=new AbortController();controller=ac;status.textContent='A pesquisar morada no TomTom…';
+  if(!consent.checked){status.textContent='Confirma que a pesquisa é de uma rua ou de um local público.';consent.focus();return;}
+  const ac=new AbortController();controller=ac;status.textContent='A pesquisar rua ou local público…';
   const timeout=setTimeout(()=>ac.abort('timeout'),11000);
   try{
-   const r=await fetch('/api/geocode',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',signal:ac.signal,body:JSON.stringify({query,language:'pt-PT'})});
+   const r=await fetch('/api/geocode',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',signal:ac.signal,body:JSON.stringify({query,language:'pt-PT',publicSearch:true})});
    if(ac!==controller||ac.signal.aborted)return;
    if(r.status===429){status.textContent='Limite de pesquisas atingido. Usa coordenadas ou uma localidade.';return;}
+   if(r.status===400){status.textContent='Só é possível pesquisar ruas e locais públicos neste beta. Não incluas números de porta, moradas pessoais ou dados confidenciais.';return;}
    if(!r.ok)throw Error('offline');
    const d=await r.json();if(ac!==controller||ac.signal.aborted)return;
    if(!Array.isArray(d?.results))throw Error('unknown');
@@ -57,8 +60,8 @@ export function createPlaceSearch({getMap,canChoose,setRoutePoint,saveFavourite,
     const li=document.createElement('li'),b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=v.label;
     b.addEventListener('click',()=>{if(!canChoose())return;const p=[v.lon,v.lat];getMap()?.freeGPS?.focus(p);select(p,v.label,true);});li.append(b);results.append(li);
    }
-   status.textContent=results.childElementCount?'Resultados: © TomTom':'Não foi encontrada nenhuma morada.';
-  }catch{if(ac===controller&&(!ac.signal.aborted||ac.signal.reason==='timeout'))status.textContent='Pesquisa de moradas indisponível. Usa coordenadas ou uma localidade.';}
+   status.textContent=results.childElementCount?(d.provider==='osm'?'Resultados: © OpenStreetMap contributors · ODbL':d.provider==='tomtom'?'Resultados: © TomTom':'Resultados de locais públicos'):'Não foi encontrado nenhum local.';
+  }catch{if(ac===controller&&(!ac.signal.aborted||ac.signal.reason==='timeout'))status.textContent='Pesquisa pública indisponível. Usa coordenadas ou uma localidade.';}
   finally{clearTimeout(timeout);}
  });
  function cancel(){clearTimeout(timer);gesture=null;}

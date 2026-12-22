@@ -21,14 +21,18 @@
    <button type="button" id="streets" aria-pressed="true" aria-label="Ruas OpenStreetMap">Ruas OSM</button>
    <button type="button" id="hybrid" aria-pressed="false" aria-label="Híbrido: fotografia aérea com ruas">Híbrido</button>
   </div>
-  <button type="button" class="secondary place-search-trigger" id="open-place-search" aria-label="Pesquisar morada ou coordenadas" aria-controls="place-search" aria-expanded="false"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.6 15.6 5 5"/></svg></button>
+  <button type="button" class="secondary place-search-trigger" id="open-place-search" aria-label="Pesquisar rua, local público ou coordenadas" aria-controls="place-search" aria-expanded="false"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.6 15.6 5 5"/></svg></button>
   <div id="free-map-tools" class="free-map-tools" aria-label="Controlo do GPS livre no mapa" hidden><button type="button" class="secondary" id="free-map-follow" aria-pressed="false">Seguir</button><button type="button" class="secondary" id="free-map-center">Recentrar</button><button type="button" class="secondary" id="free-map-stop">Parar GPS</button></div>
   <button class="secondary community-map-report" type="button" id="community-open" aria-label="Reportar ocorrência" aria-controls="community-form" disabled>Reportar</button>
  </div>
  <section id="place-search" class="place-search" aria-labelledby="place-search-title" hidden>
   <div class="row"><h2 id="place-search-title">Pesquisar no mapa</h2><button class="secondary" type="button" id="place-close">Fechar</button></div>
-  <form id="place-query" autocomplete="off"><label for="place-text">Morada, localidade ou coordenadas</label><div class="row"><input id="place-text" maxlength="160" placeholder="Latitude, longitude" required><button type="submit" class="primary">Pesquisar</button></div></form>
-  <p class="small">Só ao pesquisares uma morada, o texto é enviado ao TomTom, sem GPS. Clica com o botão direito, mantém o dedo no mapa durante três segundos ou escolhe o centro.</p>
+  <form id="place-query" autocomplete="off"><label for="place-text">Rua ou local público, localidade ou coordenadas</label><div class="row"><input id="place-text" maxlength="160" placeholder="Latitude, longitude" required><button type="submit" class="primary">Pesquisar</button></div></form>
+  <label class="show-ip"><input type="checkbox" id="place-public-consent"> Confirmo que procuro uma rua ou um local público, sem números de porta, moradas pessoais ou dados confidenciais.</label>
+  <p class="small">No beta, as pesquisas públicas são pontuais e enviam apenas o texto, sem GPS. Localidades conhecidas e coordenadas funcionam sem enviar o texto.
+   <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener noreferrer">Regras do Nominatim</a> ·
+   <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors · ODbL</a>.
+   Clica com o botão direito, mantém o dedo no mapa durante três segundos ou escolhe o centro.</p>
   <button type="button" class="secondary" id="place-center">Escolher o centro do mapa</button>
   <p id="place-status" role="status"></p><ul id="place-results"></ul>
   <div id="place-actions" hidden><p id="place-name"></p><div class="place-actions">

@@ -12,6 +12,7 @@ PUBLIC_ORIGIN = "https://drive.ignispyro.pt"
 COMMUNITY_REPORTS_ENABLED = "on"
 SATELLITE_FRP_ENABLED = "on"
 FOGOS_PT_ENABLED = "on"
+GEOCODE_PROVIDER = "osm-public-beta"
 
 [assets]
 directory = "../../dist"
