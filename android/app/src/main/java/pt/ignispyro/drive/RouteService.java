@@ -25,11 +25,12 @@ final class RouteService {
     static final class Result {
         final String geometry;
         final double distance,duration;
+        final boolean liveTraffic;
         final List<String> steps,portugueseSpeech,englishSpeech;
         final List<Progress.Point> path, maneuvers;
         Result(String g,double distance,double duration,List<String> steps,List<Progress.Point> path,List<Progress.Point> maneuvers,
-               List<String> portugueseSpeech,List<String> englishSpeech) {
-            geometry=g; this.distance=distance; this.duration=duration;
+               List<String> portugueseSpeech,List<String> englishSpeech,boolean liveTraffic) {
+            geometry=g; this.distance=distance; this.duration=duration;this.liveTraffic=liveTraffic;
             this.steps=Collections.unmodifiableList(steps);
             this.portugueseSpeech=Collections.unmodifiableList(portugueseSpeech);
             this.englishSpeech=Collections.unmodifiableList(englishSpeech);
@@ -51,6 +52,20 @@ final class RouteService {
         return fetch(base,lon1,lat1,lon2,lat2,VoiceGuidance.PT);
     }
     static Result fetch(String base,double lon1,double lat1,double lon2,double lat2,String language) throws Exception {
+        return fetch(base,lon1,lat1,lon2,lat2,language,null);
+    }
+    static final class CancelRoute {
+        private volatile boolean cancelled;
+        private volatile HttpsURLConnection http;
+        boolean cancelled(){return cancelled;}
+        void bind(HttpsURLConnection connection) throws IOException {
+            http=connection;
+            if(cancelled){connection.disconnect();throw new IOException("Route cancelled");}
+        }
+        void cancel(){cancelled=true;HttpsURLConnection c=http;if(c!=null)c.disconnect();}
+    }
+    static Result fetch(String base,double lon1,double lat1,double lon2,double lat2,String language,
+                        CancelRoute cancel) throws Exception {
         if(!VoiceGuidance.knownLocale(language))throw new IOException("Invalid language");
         if (!isValidBase(base) || !inIberia(lon1,lat1) || !inIberia(lon2,lat2)) throw new IOException("Invalid route request");
         String origin=base.replaceAll("/+$","");
@@ -67,6 +82,7 @@ final class RouteService {
         http.setDoOutput(true);
         http.setFixedLengthStreamingMode(body.length);
         try {
+            if(cancel!=null)cancel.bind(http);
             try (OutputStream out=http.getOutputStream()) { out.write(body); }
             int status = http.getResponseCode();
             if (status!=200 && status!=422) throw new Unavailable(status);
@@ -131,7 +147,8 @@ final class RouteService {
                     entry.optDouble("distance",0)>0?" · "+Math.round(entry.optDouble("distance"))+" m":""));
             }
         }
-        return new Result(geometry.toString(),distance,duration,steps,path,maneuvers,portugueseSpeech,englishSpeech);
+        return new Result(geometry.toString(),distance,duration,steps,path,maneuvers,portugueseSpeech,englishSpeech,
+            "tomtom".equals(data.optString("provider"))&&data.optBoolean("liveTraffic",false));
     }
     private static String plainInstruction(Object raw) {
         if(!(raw instanceof String))return "";

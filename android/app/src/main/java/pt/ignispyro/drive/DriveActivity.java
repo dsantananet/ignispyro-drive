@@ -110,6 +110,36 @@ public final class DriveActivity extends Activity {
     private boolean freeTracking;
     private Button freeButton,vehicleButton,communityLiveButton;
     private final FollowCamera followCamera=new FollowCamera();
+    private FavoriteBook favorites;
+    private Dialog favoriteDialog;
+    private LinearLayout favoritesRows;
+    private TextView etaStatusView;
+    private CheckBox autoEtaCheck;
+    private int favoritePin=-1;
+    private String favoritePinName,etaStatus="Tempos ainda não atualizados.";
+    private LatLng favoriteTarget;
+    private boolean favoriteAutoGuide,autoEta,etaOpened,etaBusy;
+    private volatile long etaGeneration;
+    private final ExecutorService etaIo=Executors.newSingleThreadExecutor();
+    private LocationManager etaManager;
+    private RouteService.CancelRoute etaCancel;
+    private final String[] etaFail=new String[FavoriteBook.CAPACITY];
+    private final long[] etaTime=new long[FavoriteBook.CAPACITY];
+    private final int[] etaMinutes=new int[FavoriteBook.CAPACITY];
+    private final boolean[] etaTraffic=new boolean[FavoriteBook.CAPACITY];
+    private final Runnable etaTimeout=()->{
+        stopEtaLocation();etaBusy=false;
+        etaMessage("Sem posição GPS recente. Tenta ao ar livre.");
+    };
+    private final LocationListener etaListener=new LocationListener(){
+        @Override public void onLocationChanged(Location location){captureEtaOrigin(location);}
+        @Override public void onProviderEnabled(String provider){}
+        @Override public void onProviderDisabled(String provider){etaTimeout.run();}
+        @Override public void onStatusChanged(String provider,int status,Bundle extras){}
+    };
+    private final Runnable favoritePinTimeout=()->{
+        if(favoritePin>=0){favoritePin=-1;voiceToast("Seleção expirada. Abre Favoritos novamente.");}
+    };
     private long routeGpsStamp;
     private final FollowCamera.Surface cameraSurface=new FollowCamera.Surface(){
         public double zoom(){return map.getCameraPosition().zoom;}
@@ -212,8 +242,8 @@ public final class DriveActivity extends Activity {
     };
 
     private static final String COMMUNITY="ignispyro-community";
-    private static final String[] REPORT_TYPES={"accident","jam","hazard","closure"};
-    private static final String[] REPORT_NAMES={"Acidente","Engarrafamento","Obstáculo","Corte de estrada"};
+    private static final String[] REPORT_TYPES={"accident","jam","slow","shoulder_vehicle","hazard","closure"};
+    private static final String[] REPORT_NAMES={"Acidente","Engarrafamento","Trânsito lento","Veículo na berma","Obstáculo","Corte de estrada"};
     private final ExecutorService communityIo=Executors.newSingleThreadExecutor();
     private java.util.List<CommunityService.Report> reports=new ArrayList<>();
     private boolean selectReportPin, posting, reading;
@@ -265,6 +295,13 @@ public final class DriveActivity extends Activity {
         MapLibre.getInstance(this);
         hybrid = saved != null && saved.getBoolean("hybrid");
         showTraffic=saved==null || saved.getBoolean("showTraffic",true);
+        favorites=FavoriteBook.decode(getPreferences(MODE_PRIVATE).getString("favorites-v1",""));
+        autoEta=getPreferences(MODE_PRIVATE).getBoolean("favorite-auto-eta",false);
+        for(int i=0;i<FavoriteBook.CAPACITY;i++){
+            etaTime[i]=getPreferences(MODE_PRIVATE).getLong("favorite-eta-age-"+i,0);
+            etaMinutes[i]=getPreferences(MODE_PRIVATE).getInt("favorite-eta-minutes-"+i,0);
+            etaTraffic[i]=getPreferences(MODE_PRIVATE).getBoolean("favorite-eta-live-"+i,false);
+        }
         vehicle=Math.max(0,Math.min(VEHICLES.length-1,getPreferences(MODE_PRIVATE).getInt("vehicle",0)));
         voiceEnabled=getPreferences(MODE_PRIVATE).getBoolean("voiceEnabled",false);
         voiceLanguage=getPreferences(MODE_PRIVATE).getString("voiceLanguage",VoiceGuidance.PT);
@@ -290,7 +327,12 @@ public final class DriveActivity extends Activity {
         TextView title = new TextView(this);
         title.setText("IGNISPYRO Drive"); title.setTextColor(Color.WHITE);
         title.setTextSize(17); title.setPadding(dp(8),0,0,0);
-        banner.addView(title);
+        banner.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        ImageButton favoriteShortcut=new ImageButton(this);
+        favoriteShortcut.setImageResource(android.R.drawable.btn_star_big_on);
+        favoriteShortcut.setBackgroundColor(Color.TRANSPARENT);favoriteShortcut.setContentDescription("Abrir favoritos");
+        favoriteShortcut.setOnClickListener(v->showFavorites());
+        banner.addView(favoriteShortcut,new LinearLayout.LayoutParams(dp(48),dp(48)));
         root.addView(banner);
 
         mapPanel=new LinearLayout(this);
@@ -361,15 +403,20 @@ public final class DriveActivity extends Activity {
         communityLiveButton=button(communityControls,"Relatos ao vivo",this::toggleFreeCommunity);
         communityLiveButton.setVisibility(android.view.View.GONE);
         communityStatus=new TextView(this);communityStatus.setTextSize(12);
-        communityStatus.setText("Relatos comunitários por confirmar");
+        communityStatus.setText("Relatos por confirmar: A acidente · E fila · L lento · V berma · O obstáculo · C corte.");
         communityControls.addView(communityStatus,new LinearLayout.LayoutParams(0,-2,3f));
         mapPanel.addView(communityControls);
+        TextView communityLegend=new TextView(this);
+        communityLegend.setPadding(dp(6),0,dp(6),dp(5));communityLegend.setTextSize(12);
+        communityLegend.setText("Relatos por confirmar: A acidente · E fila · L lento · V berma · O obstáculo · C corte.");
+        mapPanel.addView(communityLegend);
         section("Navegação",false);
         LinearLayout vehicleControls=new LinearLayout(this);
         vehicleButton=button(vehicleControls,"Veículo: "+VEHICLES[vehicle],this::chooseVehicle);
         voiceLanguageButton=button(vehicleControls,"Voz: "+voiceLanguage,this::chooseVoiceLanguage);
         mapPanel.addView(vehicleControls);
         LinearLayout locationControls=new LinearLayout(this);
+        button(locationControls,"Favoritos",this::showFavorites);
         button(locationControls,"Precisão da localização",this::locationSettings);
         mapPanel.addView(locationControls);
         section("Incêndios e satélite",false);
@@ -421,7 +468,8 @@ public final class DriveActivity extends Activity {
         freeButton.setEnabled(false);
         root.addView(freeControls);
         destinationControls=new LinearLayout(this);
-        button(destinationControls,"Pesquisar localidade de destino",this::searchDestination);
+        button(destinationControls,"Pesquisar destino",this::searchDestination);
+        button(destinationControls,"Favoritos",this::showFavorites);
         destinationControls.setVisibility(android.view.View.GONE);
         root.addView(destinationControls);
         setContentView(root);
@@ -632,6 +680,7 @@ public final class DriveActivity extends Activity {
     }
     private void chooseReport(){
         if(miniMap||posting||map==null)return;
+        favoritePin=-1;gpsUi.removeCallbacks(favoritePinTimeout);
         if(!RouteService.isValidBase(BuildConfig.ROUTING_BASE)){showReportMessage("Relatos indisponíveis.");return;}
         selectReportPin=false;
         Location initial=reportFix();
@@ -674,8 +723,8 @@ public final class DriveActivity extends Activity {
         safety.setTextColor(0xFF0A1F33);
         safety.setText(motion==ReportGate.Motion.MOVING?"Sou passageiro, não estou a conduzir":"Estou parado");
         if(motion!=ReportGate.Motion.PARKED)sheet.addView(safety);
-        String[] glyph={"!","≋","◆","×"};
-        for(int row=0;row<2;row++){
+        String[] glyph={"!","E","L","V","O","×"};
+        for(int row=0;row<REPORT_TYPES.length/2;row++){
             LinearLayout bRow=new LinearLayout(this);
             for(int col=0;col<2;col++){
                 int index=row*2+col;
@@ -791,7 +840,7 @@ public final class DriveActivity extends Activity {
     }
     private void refreshReports(){
         if(map==null||!foreground)return;
-        if((tracking&&!(freeTracking&&freeCommunity))||reading||posting||!RouteService.isValidBase(BuildConfig.ROUTING_BASE)){
+        if((tracking&&!freeCommunity)||reading||posting||!RouteService.isValidBase(BuildConfig.ROUTING_BASE)){
             map.getStyle(this::drawCommunity);return;
         }
         map.getStyle(this::drawCommunity);
@@ -804,14 +853,14 @@ public final class DriveActivity extends Activity {
         LatLng bottom=map.getProjection().fromScreenLocation(new PointF(mapView.getWidth(),mapView.getHeight()));
         double dx=Math.min(1.0,Math.max(0.02,Math.abs(top.getLongitude()-bottom.getLongitude())/2));
         double dy=Math.min(1.0,Math.max(0.02,Math.abs(top.getLatitude()-bottom.getLatitude())/2));
-        final double[] bbox=freeTracking?FreeGps.communityArea(center.getLongitude(),center.getLatitude()):new double[]{
+        final double[] bbox=tracking?FreeGps.communityArea(center.getLongitude(),center.getLatitude()):new double[]{
             Math.max(-32,center.getLongitude()-dx),Math.max(27,center.getLatitude()-dy),
             Math.min(5,center.getLongitude()+dx),Math.min(45,center.getLatitude()+dy)};
         reading=true;
         communityIo.submit(()->{
             try{
                 java.util.List<CommunityService.Report> result=CommunityService.fetch(BuildConfig.ROUTING_BASE,bbox[0],bbox[1],bbox[2],bbox[3],System.currentTimeMillis());
-                runOnUiThread(()->{if(isDestroyed())return;reading=false;if(!foreground||(tracking&&!(freeTracking&&freeCommunity)))return;
+                runOnUiThread(()->{if(isDestroyed())return;reading=false;if(!foreground||(tracking&&!freeCommunity))return;
                     reports=result;
                     map.getStyle(this::drawCommunity);
                     if(!posting&&!selectReportPin)setCommunityMessage(result.isEmpty()?"Sem relatos nesta vista":
@@ -838,10 +887,10 @@ public final class DriveActivity extends Activity {
         GeoJsonSource source=style.getSourceAs(COMMUNITY);
         if(source==null){
             style.addSource(new GeoJsonSource(COMMUNITY,collection));
-            style.addLayer(new CircleLayer(COMMUNITY,COMMUNITY).withProperties(circleColor("#1B6180"),
+            style.addLayer(new CircleLayer(COMMUNITY,COMMUNITY).withProperties(circleColor(Expression.raw("[\"match\",[\"get\",\"type\"],\"slow\",\"#95520B\",\"shoulder_vehicle\",\"#365299\",\"#1B6180\"]")),
                 circleRadius(10f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(2f)));
             style.addLayer(new SymbolLayer(COMMUNITY+"-label",COMMUNITY).withProperties(
-                textField(Expression.raw("[\"match\",[\"get\",\"type\"],\"accident\",\"A\",\"jam\",\"E\",\"hazard\",\"O\",\"closure\",\"C\",\"?\"]")),
+                textField(Expression.raw("[\"match\",[\"get\",\"type\"],\"accident\",\"A\",\"jam\",\"E\",\"slow\",\"L\",\"shoulder_vehicle\",\"V\",\"hazard\",\"O\",\"closure\",\"C\",\"?\"]")),
                 textColor("#FFFFFF"),textSize(9f),textAllowOverlap(true),textIgnorePlacement(true)));
         }else source.setGeoJson(collection);
     }
@@ -1009,9 +1058,11 @@ public final class DriveActivity extends Activity {
         dialog.show();
         if(window!=null)window.setLayout(WindowManager.LayoutParams.MATCH_PARENT,WindowManager.LayoutParams.WRAP_CONTENT);
     }
-    private void chooseRoute() {
+    private void chooseRoute(){chooseRoute(null);}
+    private void chooseRoute(LatLng savedDestination) {
         selectReportPin=false;
         clearRoute();
+        favoriteTarget=savedDestination;
         routeControls.setVisibility(android.view.View.VISIBLE);
         dismissMapPanel();
         selecting = true;
@@ -1019,6 +1070,8 @@ public final class DriveActivity extends Activity {
         requestGps(GPS_ORIGIN);
     }
     private void clearRoute() {
+        favoriteTarget=null;favoriteAutoGuide=false;favoritePin=-1;
+        gpsUi.removeCallbacks(favoritePinTimeout);
         ++routeGeneration;
         voicePolicy.reset();
         gpsPermission.cancel();
@@ -1037,6 +1090,16 @@ public final class DriveActivity extends Activity {
     }
     private boolean mapClick(LatLng selected) {
         if(miniMap)return true;
+        if(favoritePin>=0){
+            if(tracking||!RouteService.inIberia(selected.getLongitude(),selected.getLatitude())){
+                voiceToast("Marca o favorito no mapa de Portugal ou Espanha, sem navegação ativa.");return true;
+            }
+            int slot=favoritePin;favoritePin=-1;gpsUi.removeCallbacks(favoritePinTimeout);
+            if(favorites.put(slot,favoritePinName,selected.getLongitude(),selected.getLatitude())){
+                saveFavorite(slot);voiceToast("Favorito guardado neste telemóvel.");
+            }
+            showFavorites();return true;
+        }
         if(selectReportPin){
             cancelReportPin();
             if(SystemClock.elapsedRealtime()-pendingPinStart>=REPORT_PIN_WINDOW_MS){showReportMessage("Seleção expirada. Abre Reportar novamente.");return true;}
@@ -1052,15 +1115,20 @@ public final class DriveActivity extends Activity {
             gpsPermission.cancel();
             stopFindingOrigin(null);
             origin = selected;
+            if(favoriteTarget!=null)return mapClick(favoriteTarget);
             destinationControls.setVisibility(android.view.View.VISIBLE);
             routingStatus.setText(pointText("Partida",origin) + " • Toca no destino.");
             return true;
         }
         if (origin.equals(selected)) {
+            favoriteTarget=null;favoriteAutoGuide=false;
+            destinationControls.setVisibility(View.VISIBLE);
             routingStatus.setText("Escolhe um destino diferente da partida.");
             return true;
         }
-        destination = selected;
+        destination=selected;
+        final boolean guideFavorite=favoriteAutoGuide;
+        favoriteTarget=null;favoriteAutoGuide=false;
         destinationControls.setVisibility(android.view.View.GONE);
         selecting = false;
         final LatLng a = origin, b = destination;
@@ -1081,9 +1149,11 @@ public final class DriveActivity extends Activity {
                     map.getStyle(this::drawRoute);
                     stepsButton.setEnabled(!result.steps.isEmpty());
                     routingStatus.setText(String.format(new java.util.Locale("pt","PT"),
-                        "%.1f km • %d min estimados • sem trânsito em tempo real",
-                        result.distance / 1000, Math.round(result.duration / 60))+
-                        (gpsProgress.isUsable()?" • Toca em Iniciar navegação":" • GPS não disponível para este traçado"));
+                        "%.1f km · %d min estimados · %s",
+                        result.distance / 1000, Math.round(result.duration / 60),
+                        result.liveTraffic?"trânsito considerado":"sem trânsito em tempo real")+
+                        (gpsProgress.isUsable()?" · Toca em Iniciar navegação":" · GPS não disponível para este traçado"));
+                    if(guideFavorite&&foreground&&gpsProgress.isUsable())requestGps(GPS_FOLLOW);
                 });
             } catch (Exception failure) {
                 runOnUiThread(() -> {
@@ -1095,6 +1165,200 @@ public final class DriveActivity extends Activity {
                         : "Não foi possível calcular a rota. Tenta novamente.");
                 });
             }
+        });
+        return true;
+    }
+    private void showFavorites(){
+        if(!foreground||miniMap)return;
+        dismissMapPanel();
+        if(favoriteDialog!=null&&favoriteDialog.isShowing())return;
+        LinearLayout content=new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(13),dp(8),dp(13),dp(4));
+        TextView privacy=new TextView(this);
+        privacy.setText("Até cinco destinos, guardados só neste telemóvel. Atualizar envia a posição GPS precisa e os pontos dos favoritos ao serviço de rotas.");
+        privacy.setPadding(dp(4),dp(2),dp(4),dp(9));content.addView(privacy);
+        favoritesRows=new LinearLayout(this);favoritesRows.setOrientation(LinearLayout.VERTICAL);content.addView(favoritesRows);
+        etaStatusView=new TextView(this);etaStatusView.setText(etaStatus);etaStatusView.setPadding(dp(4),dp(8),dp(4),dp(4));
+        content.addView(etaStatusView);
+        LinearLayout actions=new LinearLayout(this);button(actions,"Atualizar tempos",()->beginFavoriteEta(false));content.addView(actions);
+        autoEtaCheck=new CheckBox(this);
+        autoEtaCheck.setText("Atualizar tempos ao abrir");autoEtaCheck.setChecked(autoEta);
+        autoEtaCheck.setOnClickListener(v->{
+            if(!autoEtaCheck.isChecked()){setAutoEta(false);cancelFavoriteEta();return;}
+            autoEtaCheck.setChecked(autoEta);
+            new AlertDialog.Builder(this).setTitle("Atualizar automaticamente?")
+                .setMessage("Ao abrir a app, se houver GPS preciso e favoritos, o serviço de rotas recebe a tua posição e até cinco destinos para estimar os tempos. O nome não é enviado. Não há consultas com a app fechada.")
+                .setNegativeButton("Não",null).setPositiveButton("Ativar",(d,w)->{
+                    setAutoEta(true);beginFavoriteEta(false);
+                }).show();
+        });
+        content.addView(autoEtaCheck);
+        ScrollView scroll=new ScrollView(this);scroll.addView(content);
+        favoriteDialog=new AlertDialog.Builder(this).setTitle("Favoritos").setView(scroll).setNegativeButton("Fechar",null).create();
+        favoriteDialog.setOnDismissListener(d->{favoriteDialog=null;favoritesRows=null;etaStatusView=null;autoEtaCheck=null;});
+        renderFavorites();favoriteDialog.show();
+    }
+    private void setAutoEta(boolean enabled){
+        autoEta=enabled;
+        getPreferences(MODE_PRIVATE).edit().putBoolean("favorite-auto-eta",enabled).apply();
+        if(autoEtaCheck!=null)autoEtaCheck.setChecked(enabled);
+    }
+    private void renderFavorites(){
+        if(favoritesRows==null)return;
+        favoritesRows.removeAllViews();
+        long now=System.currentTimeMillis();
+        for(int i=0;i<FavoriteBook.CAPACITY;i++){
+            final int slot=i;FavoriteBook.Place place=favorites.get(i);
+            LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);favoritesRows.addView(row);
+            Button navigate=button(row,place==null?"Definir "+FavoriteBook.slotLabel(i):place.name+" · Navegar",
+                ()->{if(place==null)editFavorite(slot);else navigateFavorite(place);});
+            primaryWidth(navigate,1);
+            if(place!=null){
+                button(row,"Editar",()->editFavorite(slot));
+                TextView etaText=new TextView(this);etaText.setPadding(dp(8),0,dp(8),dp(5));
+                if(FavoriteBook.fresh(etaTime[i],now)){
+                    long age=(now-etaTime[i])/60_000L;
+                    etaText.setText(etaMinutes[i]+" min estimados · "+(etaTraffic[i]?"trânsito considerado":"sem trânsito em tempo real")+
+                        (age<1?" · há menos de 1 min":" · há "+age+" min")+
+                        (etaFail[i]==null?"":" · última consulta falhou"));
+                }else etaText.setText(etaFail[i]==null?"Sem estimativa recente":etaFail[i]);
+                favoritesRows.addView(etaText);
+            }
+        }
+        if(etaStatusView!=null)etaStatusView.setText(etaStatus);
+    }
+    private void editFavorite(int slot){
+        FavoriteBook.Place old=favorites.get(slot);
+        EditText label=new EditText(this);label.setSingleLine(true);
+        label.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});
+        label.setText(old==null?FavoriteBook.slotLabel(slot):old.name);
+        AlertDialog.Builder edit=new AlertDialog.Builder(this).setTitle(old==null?"Novo favorito":"Editar favorito")
+            .setView(label).setNegativeButton("Cancelar",null)
+            .setPositiveButton(old==null?"Escolher no mapa":"Guardar nome",(d,w)->{
+                String name=FavoriteBook.name(label.getText().toString());
+                if(name.isEmpty()){voiceToast("Escreve um nome.");return;}
+                if(old==null)chooseFavoritePoint(slot,name);
+                else if(favorites.put(slot,name,old.lon,old.lat))saveFavorite(slot);
+            });
+        if(old!=null)edit.setNeutralButton("Mais opções",(d,w)->new AlertDialog.Builder(this).setTitle("Alterar favorito")
+            .setItems(new String[]{"Mudar ponto no mapa","Remover favorito"},(j,index)->{
+                if(index==0)chooseFavoritePoint(slot,old.name);
+                else new AlertDialog.Builder(this).setTitle("Remover este favorito?")
+                    .setNegativeButton("Cancelar",null).setPositiveButton("Remover",(a,b)->{
+                        favorites.remove(slot);saveFavorite(slot);
+                    }).show();
+            }).show());
+        edit.show();
+    }
+    private void chooseFavoritePoint(int slot,String name){
+        if(tracking){voiceToast("Pausa a navegação antes de escolher um ponto.");return;}
+        if(favoriteDialog!=null)favoriteDialog.dismiss();
+        cancelReportPin();favoritePin=slot;favoritePinName=name;
+        gpsUi.removeCallbacks(favoritePinTimeout);gpsUi.postDelayed(favoritePinTimeout,90_000);
+        routingStatus.setText("Toca no mapa para guardar "+name+" como favorito.");
+    }
+    private void saveFavorite(int slot){
+        cancelFavoriteEta();
+        etaTime[slot]=0;etaFail[slot]=null;
+        getPreferences(MODE_PRIVATE).edit().putString("favorites-v1",favorites.encode())
+            .remove("favorite-eta-age-"+slot).remove("favorite-eta-minutes-"+slot).remove("favorite-eta-live-"+slot).apply();
+        etaMessage("Favoritos guardados neste telemóvel.");
+    }
+    private void navigateFavorite(FavoriteBook.Place place){
+        if(tracking){voiceToast("Pausa a navegação atual antes de escolher outro destino.");return;}
+        if(map==null)return;
+        if(favoriteDialog!=null)favoriteDialog.dismiss();
+        cancelFavoriteEta();
+        chooseRoute(new LatLng(place.lat,place.lon));
+    }
+    private void etaMessage(String text){etaStatus=text;renderFavorites();}
+    private void beginFavoriteEta(boolean automatic){
+        if(!foreground||miniMap||etaBusy||(automatic&&!autoEta))return;
+        if(tracking||selecting){if(!automatic)etaMessage("Termina a seleção ou pausa a navegação para atualizar tempos.");return;}
+        if(favorites.places().isEmpty()){etaMessage("Guarda pelo menos um destino.");return;}
+        if(!hasPrecisePermission()){etaMessage("Sem GPS preciso. Confirma a permissão nas Opções.");return;}
+        long now=System.currentTimeMillis();
+        if(!FavoriteBook.canSend(getPreferences(MODE_PRIVATE).getLong("favorite-eta-last",0),now)){
+            etaMessage("Os tempos só podem ser atualizados a cada dois minutos.");return;
+        }
+        etaManager=(LocationManager)getSystemService(LOCATION_SERVICE);
+        if(etaManager==null){etaMessage("Localização indisponível.");return;}
+        try{
+            if(!etaManager.isProviderEnabled(LocationManager.GPS_PROVIDER)){
+                stopEtaLocation();etaMessage("Sem GPS preciso para atualizar tempos.");return;
+            }
+            etaBusy=true;etaMessage("A obter posição GPS precisa…");
+            Location recent=etaManager.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+            if(recent!=null&&captureEtaOrigin(recent))return;
+            etaManager.requestLocationUpdates(LocationManager.GPS_PROVIDER,1000,0f,etaListener);
+            gpsUi.postDelayed(etaTimeout,12000);
+        }catch(SecurityException|IllegalArgumentException ex){
+            stopEtaLocation();etaBusy=false;etaMessage("Não foi possível obter GPS preciso.");
+        }
+    }
+    private void stopEtaLocation(){
+        gpsUi.removeCallbacks(etaTimeout);
+        if(etaManager!=null){
+            try{etaManager.removeUpdates(etaListener);}catch(SecurityException ignored){}
+            etaManager=null;
+        }
+    }
+    private void cancelFavoriteEta(){
+        ++etaGeneration;stopEtaLocation();
+        if(etaBusy)etaStatus="Atualização de tempos interrompida.";
+        etaBusy=false;
+        if(etaCancel!=null){RouteService.CancelRoute old=etaCancel;etaCancel=null;new Thread(old::cancel,"cancel-eta").start();}
+    }
+    private boolean captureEtaOrigin(Location location){
+        long stamp=location.getElapsedRealtimeNanos()/1_000_000;
+        if(!foreground||miniMap||!etaBusy||etaManager==null||!LocationManager.GPS_PROVIDER.equals(location.getProvider())||
+            !location.hasAccuracy()||location.getAccuracy()>30||!FreeGps.precise(location.getAccuracy(),stamp,SystemClock.elapsedRealtime())||
+            !RouteService.inIberia(location.getLongitude(),location.getLatitude()))return false;
+        stopEtaLocation();
+        long now=System.currentTimeMillis();
+        if(!FavoriteBook.canSend(getPreferences(MODE_PRIVATE).getLong("favorite-eta-last",0),now)){
+            etaBusy=false;etaMessage("Aguarda dois minutos antes de atualizar de novo.");return true;
+        }
+        final java.util.List<FavoriteBook.Place> batch=favorites.places();
+        final long generation=++etaGeneration;
+        final RouteService.CancelRoute cancel=new RouteService.CancelRoute();etaCancel=cancel;
+        final double lon=location.getLongitude(),lat=location.getLatitude();
+        final String language=voiceLanguage;
+        getPreferences(MODE_PRIVATE).edit().putLong("favorite-eta-last",now).apply();
+        etaMessage("A estimar tempos para "+batch.size()+" favorito(s)…");
+        etaIo.submit(()->{
+            boolean limited=false;int ok=0;
+            for(FavoriteBook.Place place:batch){
+                if(generation!=etaGeneration||cancel.cancelled()||Thread.currentThread().isInterrupted())return;
+                try{
+                    RouteService.Result r=RouteService.fetch(BuildConfig.ROUTING_BASE,lon,lat,place.lon,place.lat,language,cancel);
+                    final int mins=(int)Math.max(1,Math.min(999,Math.round(r.duration/60)));
+                    final long observed=System.currentTimeMillis();
+                    runOnUiThread(()->{
+                        if(generation!=etaGeneration||!foreground||favorites.get(place.slot)!=place)return;
+                        etaTime[place.slot]=observed;etaMinutes[place.slot]=mins;etaTraffic[place.slot]=r.liveTraffic;
+                        etaFail[place.slot]=null;
+                        getPreferences(MODE_PRIVATE).edit().putLong("favorite-eta-age-"+place.slot,observed)
+                            .putInt("favorite-eta-minutes-"+place.slot,mins).putBoolean("favorite-eta-live-"+place.slot,r.liveTraffic).apply();
+                        renderFavorites();
+                    });ok++;
+                }catch(Exception failure){
+                    limited=failure instanceof RouteService.Unavailable&&((RouteService.Unavailable)failure).status==429;
+                    final String label=limited?"Limite temporário de consultas":
+                        failure instanceof RouteService.NoRoute?"Sem rota encontrada":"Estimativa indisponível";
+                    runOnUiThread(()->{
+                        if(generation!=etaGeneration||!foreground||favorites.get(place.slot)!=place)return;
+                        etaFail[place.slot]=label;renderFavorites();
+                    });
+                    if(limited)break;
+                }
+            }
+            final String result=limited?"Limite temporário de consultas. Tenta mais tarde.":
+                ok>0?"Estimativas calculadas para a hora atual.":"Não foi possível atualizar os tempos.";
+            runOnUiThread(()->{
+                if(generation!=etaGeneration||!foreground)return;
+                etaCancel=null;etaBusy=false;etaMessage(result);
+            });
         });
         return true;
     }
@@ -1241,6 +1505,7 @@ public final class DriveActivity extends Activity {
         origin=new LatLng(location.getLatitude(),location.getLongitude());
         stopFindingOrigin(null);
         center(origin.getLatitude(),origin.getLongitude(),Math.max(9.0,map.getCameraPosition().zoom));
+        if(favoriteTarget!=null){favoriteAutoGuide=true;mapClick(favoriteTarget);return true;}
         destinationControls.setVisibility(android.view.View.VISIBLE);
         routingStatus.setText("Partida GPS definida. Toca no destino ou pesquisa uma localidade.");
         return true;
@@ -1253,11 +1518,13 @@ public final class DriveActivity extends Activity {
                 routingStatus.setText("Ativa a localização do Android para seguir a rota.");
                 return;
             }
+            cancelFavoriteEta();
             tracking=true;routeGpsStamp=0;fix=null;
             followCamera.start();
             gpsOverlay.setContentDescription("Recentrar GPS");
             updatePictureInPicture();
             followButton.setText("Pausar GPS");
+            communityLiveButton.setVisibility(android.view.View.VISIBLE);
             routingStatus.setText("A localizar. As instruções só começam com GPS preciso.");
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             if(!startTrackingProviders()){
@@ -1348,16 +1615,16 @@ public final class DriveActivity extends Activity {
         requestGps(GPS_FREE);
     }
     private void toggleFreeCommunity(){
-        if(!freeTracking)return;
+        if(!tracking)return;
         if(freeCommunity){
             freeCommunity=false;communityLiveButton.setText("Relatos ao vivo");
             setCommunityMessage("Atualização de relatos parada; os existentes expiram.");
             return;
         }
         new AlertDialog.Builder(this).setTitle("Relatos ao vivo na zona")
-            .setMessage("Com o veículo parado, podes ativar relatos comunitários na condução livre. A pesquisa envia apenas uma área aproximada do mapa; não envia coordenadas GPS exatas ou um trajeto. Os relatos são por confirmar.")
+            .setMessage("Com o veículo parado, podes ativar relatos comunitários durante a navegação. A pesquisa envia apenas uma área aproximada do mapa; não envia coordenadas GPS exatas ou um trajeto. Os relatos são por confirmar.")
             .setNegativeButton("Cancelar",null).setPositiveButton("Ativar nesta sessão",(dialog,w)->{
-                if(!freeTracking||!foreground)return;
+                if(!tracking||!foreground)return;
                 freeCommunity=true;communityLiveButton.setText("Pausar relatos");
                 gpsUi.removeCallbacks(reportsTick);gpsUi.post(reportsTick);
             }).show();
@@ -1369,6 +1636,7 @@ public final class DriveActivity extends Activity {
             if(gps==null||!locationOn()){
                 routingStatus.setText("Ativa a localização do Android para a Condução Livre.");return;
             }
+            cancelFavoriteEta();
             freeTracking=true;tracking=true;fix=null;freeGps.reset();followCamera.start();
             gpsOverlay.setContentDescription("Recentrar GPS");
             updatePictureInPicture();
@@ -1751,7 +2019,7 @@ public final class DriveActivity extends Activity {
     }
     private void speakRouteStep(Location location,int step,long stamp,long now){
         if(!voiceEnabled||!speechReady||speech==null||!navigationVisible()||!tracking||freeTracking||
-            selectReportPin||destination==null)return;
+            destination==null)return;
         if(routeReadyAt<=0||now-routeReadyAt>8*60*60_000L){pauseVoice();return;}
         java.util.List<String> phrases=VoiceGuidance.EN.equals(voiceLanguage)?
             currentRoute.englishSpeech:currentRoute.portugueseSpeech;
@@ -1775,15 +2043,15 @@ public final class DriveActivity extends Activity {
             .setView(scroll).setPositiveButton("Fechar",null).show();
     }
     @Override public void onStart(){ super.onStart(); mapView.onStart(); }
-    @Override public void onResume(){ super.onResume(); foreground=true; if(!mapResumed){mapView.onResume();mapResumed=true;} resumeGpsPermission(); applyFollowCamera(); if(voiceEnabled)ensureSpeech(false); if(frpEnabled){gpsUi.removeCallbacks(frpTick);gpsUi.post(frpTick);} if(officialEnabled){gpsUi.removeCallbacks(officialTick);gpsUi.post(officialTick);} gpsUi.removeCallbacks(reportsTick); gpsUi.post(reportsTick); if(showTraffic)gpsUi.post(trafficRefresh); }
-    @Override public void onPause(){ foreground=false; if(Build.VERSION.SDK_INT<26||!isInPictureInPictureMode())pauseVoice(); gpsUi.removeCallbacks(expireReportPin); lastReportLocation=null; gpsUi.removeCallbacks(frpTick); gpsUi.removeCallbacks(officialTick); selectReportPin=false; gpsUi.removeCallbacks(reportsTick); stopFindingOrigin(null); gpsUi.removeCallbacks(trafficRefresh); super.onPause(); }
+    @Override public void onResume(){ super.onResume(); foreground=true; if(!mapResumed){mapView.onResume();mapResumed=true;} resumeGpsPermission(); applyFollowCamera(); if(voiceEnabled)ensureSpeech(false); if(!etaOpened){etaOpened=true;if(autoEta)gpsUi.post(()->beginFavoriteEta(true));} if(frpEnabled){gpsUi.removeCallbacks(frpTick);gpsUi.post(frpTick);} if(officialEnabled){gpsUi.removeCallbacks(officialTick);gpsUi.post(officialTick);} gpsUi.removeCallbacks(reportsTick); gpsUi.post(reportsTick); if(showTraffic)gpsUi.post(trafficRefresh); }
+    @Override public void onPause(){ foreground=false; cancelFavoriteEta(); favoritePin=-1;gpsUi.removeCallbacks(favoritePinTimeout); if(Build.VERSION.SDK_INT<26||!isInPictureInPictureMode())pauseVoice(); gpsUi.removeCallbacks(expireReportPin); lastReportLocation=null; gpsUi.removeCallbacks(frpTick); gpsUi.removeCallbacks(officialTick); selectReportPin=false; gpsUi.removeCallbacks(reportsTick); stopFindingOrigin(null); gpsUi.removeCallbacks(trafficRefresh); super.onPause(); }
     @Override public void onStop(){
         pauseVoice();
         if(tracking)stopFollowing(freeTracking?"Condução livre parada. Toca para retomar.":"Seguimento em pausa. Toca em Iniciar navegação para retomar.");
         if(mapResumed){mapView.onPause();mapResumed=false;}
         mapView.onStop();super.onStop();
     }
-    @Override public void onDestroy(){ ++routeGeneration; routes.shutdownNow(); communityIo.shutdownNow(); fireIo.shutdownNow(); if(speech!=null){speech.shutdown();speech=null;} mapView.onDestroy(); super.onDestroy(); }
+    @Override public void onDestroy(){ ++routeGeneration; routes.shutdownNow(); etaIo.shutdownNow(); communityIo.shutdownNow(); fireIo.shutdownNow(); if(speech!=null){speech.shutdown();speech=null;} mapView.onDestroy(); super.onDestroy(); }
     @Override public void onLowMemory(){ super.onLowMemory(); mapView.onLowMemory(); }
     @Override public void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out); mapView.onSaveInstanceState(out); out.putBoolean("hybrid",hybrid); out.putBoolean("showTraffic",showTraffic);

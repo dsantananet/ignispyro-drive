@@ -30,7 +30,8 @@ final class CommunityService {
         }
     }
     static boolean kind(String type){
-        return "accident".equals(type)||"closure".equals(type)||"hazard".equals(type)||"jam".equals(type);
+        return "accident".equals(type)||"closure".equals(type)||"hazard".equals(type)||"jam".equals(type)
+            ||"slow".equals(type)||"shoulder_vehicle".equals(type);
     }
     static boolean covered(double lon,double lat){
         return lon>=-32&&lon<=5&&lat>=27&&lat<=45;
