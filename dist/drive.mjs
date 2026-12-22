@@ -1,3 +1,4 @@
+import {localPOIUI} from './local-pois.mjs';
 import {mountGoogleFavoritesPanel} from './google-favorites-panel.mjs';
 import {createFeedbackUI} from './feedback.mjs';
 import {createPlaceSearch} from './place-search.mjs';
@@ -51,13 +52,13 @@ let syncUpdate=()=>{};
 const guide=createRoutingUI({getMap:()=>map,mapPoint,origin,destination:dest,onChange:()=>syncUpdate()});
 const navigationButton=$('stop-navigation');
 const routeStart=$('start-navigation'),routeSubmit=form.querySelector('button[type="submit"]');
-let free,placeSearch,feedback,googleFavorites;
+let free,placeSearch,feedback,googleFavorites,poi;
 const community=createCommunityUI({getMap:()=>map,isNavigating:()=>!navigationButton.hidden||free?.active()});
 free=createFreeGPS({
  getMap:()=>map,isRouting:()=>!navigationButton.hidden,
  onChange:()=>{
   routeStart.disabled=free.active();routeSubmit.disabled=free.active();$('loc').disabled=free.active();$('open-route').disabled=free.active();
-  community.syncNavigation();placeSearch?.sync();feedback?.sync();googleFavorites?.syncSafety();syncUpdate();
+  community.syncNavigation();placeSearch?.sync();feedback?.sync();poi?.sync();googleFavorites?.syncSafety();syncUpdate();
  }
 });
 function setSelectedPoint(point,mode='end'){
@@ -95,11 +96,12 @@ void fetch('/api/auth/google/config',{cache:'no-store',credentials:'same-origin'
  panel.hidden=false;account.hidden=false;expanded();googleFavorites.syncSafety();await googleFavorites.restore();
 }).catch(()=>{});
 
-placeSearch=createPlaceSearch({getMap:()=>map,canChoose:()=>!free.active()&&navigationButton.hidden,setRoutePoint:setSelectedPoint,saveFavourite:(id,name,p)=>favourites.saveAt(id,name,p),favouriteAt:id=>favourites.atSlot(id)});
+poi=localPOIUI({getMap:()=>map,canChoose:()=>!free.active()&&navigationButton.hidden,setDestination:setSelectedPoint});
+placeSearch=createPlaceSearch({getMap:()=>map,canChoose:()=>!free.active()&&navigationButton.hidden,setRoutePoint:setSelectedPoint,saveFavourite:(id,name,p)=>favourites.saveAt(id,name,p),favouriteAt:id=>favourites.atSlot(id),newPOI:(p,label,target)=>poi.start(p,label,target),clearPOI:poi.clear});
 feedback=createFeedbackUI({canOpen:()=>!free.active()&&navigationButton.hidden});
-new MutationObserver(()=>{free.syncNavigation();community.syncNavigation();placeSearch.sync();feedback.sync();googleFavorites?.syncSafety();}).observe(navigationButton,{attributes:true,attributeFilter:['hidden']});
-makeMap().then(value=>{map=value;for(const id of Object.keys(zoom))$(id).disabled=!map;guide.refreshMap();community.attachMap();free.attachMap();fireSatellite.attachMap();officialFire.attachMap();favourites.attachMap();syncMapState()}).catch(()=>{
- $('map-status').textContent='Mapa temporariamente indisponível.';$('map-status').classList.remove('sr-only');community.attachMap();free.attachMap();fireSatellite.attachMap();officialFire.attachMap();favourites.attachMap();syncMapState();
+new MutationObserver(()=>{free.syncNavigation();community.syncNavigation();placeSearch.sync();feedback.sync();poi.sync();googleFavorites?.syncSafety();}).observe(navigationButton,{attributes:true,attributeFilter:['hidden']});
+makeMap().then(value=>{map=value;for(const id of Object.keys(zoom))$(id).disabled=!map;guide.refreshMap();community.attachMap();free.attachMap();fireSatellite.attachMap();officialFire.attachMap();favourites.attachMap();poi.attachMap();syncMapState()}).catch(()=>{
+ $('map-status').textContent='Mapa temporariamente indisponível.';$('map-status').classList.remove('sr-only');community.attachMap();free.attachMap();fireSatellite.attachMap();officialFire.attachMap();favourites.attachMap();poi.attachMap();syncMapState();
 });
 const options=suggestions().map(value=>{const el=document.createElement('option');el.value=value;return el});$('iberia-places').replaceChildren(...options);
 const clear=()=>{guide.reset();dest.setCustomValidity('');gps.textContent=''};

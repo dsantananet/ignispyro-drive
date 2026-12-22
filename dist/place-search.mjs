@@ -1,7 +1,7 @@
 import {localPoint} from './iberia.mjs';
 const HOLD=3000;
 const pointText=p=>p[1].toFixed(5)+','+p[0].toFixed(5);
-export function createPlaceSearch({getMap,canChoose,setRoutePoint,saveFavourite,favouriteAt}){
+export function createPlaceSearch({getMap,canChoose,setRoutePoint,saveFavourite,favouriteAt,newPOI=()=>{},clearPOI=()=>{}}){
  const at=id=>document.getElementById(id);
  const mapEl=at('drive-map'),trigger=at('open-place-search'),panel=at('place-search'),form=at('place-query'),field=at('place-text');
  const consent=at('place-public-consent');
@@ -22,7 +22,7 @@ export function createPlaceSearch({getMap,canChoose,setRoutePoint,saveFavourite,
  }
  function select(point,label,focus=false,atPoint=null){
   if(!canChoose()||!point||!point.every(Number.isFinite)||Math.abs(point[0])>180||Math.abs(point[1])>85)return;
-  clearSelection();panel.hidden=true;trigger.setAttribute('aria-expanded','false');
+  clearSelection();clearPOI();panel.hidden=true;trigger.setAttribute('aria-expanded','false');
   anchor=atPoint??{x:frame.clientWidth/2,y:frame.clientHeight/2};
   selected={point,label};name.textContent=label+' · '+pointText(point);actions.hidden=false;
   copyStatus.textContent='';actions.querySelector('.point-route').open=false;
@@ -40,6 +40,10 @@ export function createPlaceSearch({getMap,canChoose,setRoutePoint,saveFavourite,
  if(typeof ResizeObserver==='function')new ResizeObserver(placePopup).observe(actions);
  frame.addEventListener('pointerdown',e=>{if(!actions.hidden&&!actions.contains(e.target)&&e.button===0)clearSelection();});
 
+ at('place-poi').addEventListener('click',e=>{
+  if(!selected||!canChoose())return;
+  const {point,label}=selected;clearSelection();newPOI(point,label,e.currentTarget);
+ });
  at('place-center').addEventListener('click',()=>select(getMap()?.community?.view()?.center,'Centro do mapa',true));
  for(const [id,mode] of [['place-start','start'],['place-end','end'],['place-gps','gps']]){
   at(id).addEventListener('click',()=>{if(selected&&canChoose())setRoutePoint(selected.point,mode);});

@@ -33,7 +33,7 @@
    <button type="button" class="secondary" id="place-start">Definir como partida</button><button type="button" class="secondary" id="place-end">Definir como destino</button>
    <button type="button" class="secondary" id="place-gps">Preparar rota a partir do GPS</button>
    <button type="button" class="secondary" id="place-copy">Copiar coordenadas</button>
-  </div><p id="place-copy-status" role="status"></p></details><form id="place-favourite" autocomplete="off">
+  </div><p id="place-copy-status" role="status"></p></details><button class="secondary" type="button" id="place-poi">Adicionar ponto de interesse</button><form id="place-favourite" autocomplete="off">
    <label for="place-favourite-name">Nome do favorito</label><input id="place-favourite-name" maxlength="40" placeholder="Nome (opcional)">
    <label for="place-favourite-slot">Guardar em</label><select id="place-favourite-slot" required><option value="">Escolher um lugar</option><option value="home">Casa</option><option value="work">Trabalho</option><option value="place1">Local 1</option><option value="place2">Local 2</option><option value="place3">Local 3</option></select>
    <p class="small" role="status" id="place-favourite-note">Só neste navegador.</p><button class="primary" type="submit">Guardar favorito</button>
@@ -55,6 +55,18 @@
   <p class="notice" id="incident-status" role="status" hidden></p>
   <p class="notice" id="community-map-status" role="status" hidden></p>
  </div>
+ <section id="poi-gallery" aria-labelledby="poi-gallery-title" hidden>
+  <div class="point-title"><h2 id="poi-gallery-title">Ponto de interesse</h2><button class="secondary" type="button" id="poi-gallery-close" aria-label="Fechar galeria do ponto">×</button></div>
+  <p id="poi-gallery-description"></p>
+  <div id="poi-gallery-photos" aria-label="Fotos privadas do ponto"></div>
+  <button class="secondary" type="button" id="poi-gallery-destination">Usar ponto como destino</button>
+ </section>
+ <details id="poi-panel" class="drive-panel">
+  <summary>Pontos de interesse (neste navegador)</summary>
+  <p class="small">Até 50 pontos e três fotos por ponto. Não são enviados nem associados à conta. Quem usar o mesmo perfil de navegador pode vê-los. Limpar os dados do site retira estas cópias.</p>
+  <button class="secondary" type="button" id="poi-add">Adicionar pelas coordenadas</button>
+  <p id="poi-status" role="status"></p><ul id="poi-list" aria-label="Pontos de interesse guardados"></ul>
+ </details>
  <p class="notice sr-only" role="status" id="map-status">A carregar mapa de ruas…</p>
  <div class="community community-report-area" aria-label="Reportar ocorrência">
  <form id="community-form" autocomplete="off" hidden>
@@ -165,7 +177,20 @@
   </div>
  </details>
 </aside>
-</div></main><footer><div>IGNISPYRO Drive <span> · </span> O mapa pede mosaicos da área mostrada. Ao pedir um itinerário, a partida e o destino são enviados ao serviço de rotas. A posição durante a orientação é processada no dispositivo.</div><button id="install" type="button" class="secondary" hidden>Instalar versão web no telemóvel</button><p class="small"><a href="https://github.com/dsantananet/ignispyro-drive/releases/download/v0.3.18-beta.3/IGNISPYRO-Drive-0.3.18-beta.3.apk" target="_blank" rel="noopener noreferrer">Descarregar APK Android 0.3.18 beta 3 (pré-lançamento assinado)</a> · Ainda não está na Google Play.</p></footer>
+</div></main><footer><div>IGNISPYRO Drive <span> · </span> O mapa pede mosaicos da área mostrada. Ao pedir um itinerário, a partida e o destino são enviados ao serviço de rotas. A posição durante a orientação é processada no dispositivo.</div><button id="install" type="button" class="secondary" hidden>Instalar versão web no telemóvel</button><p class="small"><a href="https://github.com/dsantananet/ignispyro-drive/releases/download/v0.3.18-beta.4/IGNISPYRO-Drive-0.3.18-beta.4.apk" target="_blank" rel="noopener noreferrer">Descarregar APK Android 0.3.18 beta 4 (pré-lançamento assinado)</a> · Ainda não está na Google Play.</p></footer>
+<dialog id="poi-editor" aria-labelledby="poi-editor-title">
+ <h2 id="poi-editor-title">Adicionar ponto de interesse</h2>
+ <p class="small">Nome, coordenadas e fotos ficam só no perfil deste navegador. As fotos são reduzidas e guardadas sem os metadados originais. Nada é enviado.</p>
+ <form id="poi-form" autocomplete="off">
+  <label for="poi-name">Nome do ponto</label><input id="poi-name" maxlength="60" required>
+  <label for="poi-category">Categoria do ponto</label><select id="poi-category"><option value="restaurant">Restaurante</option><option value="hospital">Hospital</option><option value="school">Escola</option><option value="pharmacy">Farmácia</option><option value="water">Ponto de água</option><option value="other">Outro local</option></select>
+  <label for="poi-coordinates">Coordenadas do ponto (latitude, longitude)</label><input id="poi-coordinates" placeholder="38.71000, -9.14000" maxlength="45" required>
+  <div id="poi-retained"></div><label for="poi-files">Adicionar fotos (opcional, até três)</label>
+  <input id="poi-files" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" multiple>
+  <p id="poi-edit-status" role="status"></p>
+  <div class="row"><button id="poi-save" class="primary" type="submit">Guardar ponto neste navegador</button><button id="poi-cancel" class="secondary" type="button">Cancelar</button></div>
+ </form>
+</dialog>
 <dialog id="feedback-dialog" aria-labelledby="feedback-title">
  <div class="point-title"><h2 id="feedback-title">Avaliar app</h2><button class="secondary" type="button" id="feedback-close" aria-label="Fechar avaliação">×</button></div>
  <p class="small">Opcional. Responde quando estiveres parado em segurança. Não pedimos conta nem enviamos localização. Não incluas nomes, contactos, moradas ou outros dados pessoais. Conservamos as respostas até 90 dias para melhorar a app.</p>

@@ -1,3 +1,4 @@
+import {createPOIMarker} from './local-pois.mjs';
 import {createFavouriteMarker} from './favourites.mjs';
 import {attachCommunityIcon,installIncidentIcons,tomtomDetails,tomtomPopup} from './incident-icons.mjs';
 import {thermalMarker} from './fire-satellite.mjs';
@@ -46,7 +47,7 @@ function reportPopup(title,expires){
  label.textContent=title;valid.textContent=expires;box.append(label,valid);return box;
 }
 function communityHooks(el,map,makeMarker,pointFromClick,focus){
- let markers=[],thermal=[],official=[],favourites=[],draft=null;
+ let markers=[],thermal=[],official=[],favourites=[],localPOIs=[],draft=null;
  const api={
   setReports(reports){
    for(const marker of markers)marker.remove();markers=[];
@@ -67,6 +68,10 @@ function communityHooks(el,map,makeMarker,pointFromClick,focus){
   setOfficialFire(fires){
    for(const marker of official)marker.remove();official=[];
    for(const fire of fires){const {marker,popup}=officialMarker(fire);official.push(makeMarker(fire.point,marker,popup,false));}
+  },
+  setLocalPOIs(items,onPick){
+   for(const marker of localPOIs)marker.remove();localPOIs=[];
+   for(const item of items)localPOIs.push(makeMarker([item.lon,item.lat],createPOIMarker(item,onPick),null,false));
   },
   setFavourites(items,useDestination){
    for(const marker of favourites)marker.remove();favourites=[];
@@ -269,7 +274,7 @@ async function makeVectorMap(){
   focus(point,accuracy){map.easeTo({center:point,zoom:gpsZoom(accuracy,map.getZoom(),14.5),duration:0});},
   bearing:()=>map.getBearing()
  });
- return {zoomBy:step=>map.setZoom(map.getZoom()+step),centerOnGPS:freeGPS.focus,pointAt:(x,y)=>{const p=map.unproject([x,y]);return [p.lng,p.lat];},markers,setRoute,setNavPosition,community,freeGPS,setThermal:community.setThermal,setOfficialFire:community.setOfficialFire,setFavourites:community.setFavourites};
+ return {zoomBy:step=>map.setZoom(map.getZoom()+step),centerOnGPS:freeGPS.focus,pointAt:(x,y)=>{const p=map.unproject([x,y]);return [p.lng,p.lat];},markers,setRoute,setNavPosition,community,freeGPS,setThermal:community.setThermal,setOfficialFire:community.setOfficialFire,setFavourites:community.setFavourites,setLocalPOIs:community.setLocalPOIs};
 }
 
 export async function makeMap(){
@@ -351,5 +356,5 @@ async function makeFallback(){
   },
   focus([lon,lat],accuracy){map.setView([lat,lon],gpsZoom(accuracy,map.getZoom(),14),{animate:false});}
  });
- return {zoomBy:step=>map.setZoom(map.getZoom()+step),centerOnGPS:freeGPS.focus,pointAt:(x,y)=>{const p=map.containerPointToLatLng([x,y]);return [p.lng,p.lat];},markers,setRoute,setNavPosition,community,freeGPS,setThermal:community.setThermal,setOfficialFire:community.setOfficialFire,setFavourites:community.setFavourites};
+ return {zoomBy:step=>map.setZoom(map.getZoom()+step),centerOnGPS:freeGPS.focus,pointAt:(x,y)=>{const p=map.containerPointToLatLng([x,y]);return [p.lng,p.lat];},markers,setRoute,setNavPosition,community,freeGPS,setThermal:community.setThermal,setOfficialFire:community.setOfficialFire,setFavourites:community.setFavourites,setLocalPOIs:community.setLocalPOIs};
 }

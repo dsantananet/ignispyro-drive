@@ -199,3 +199,26 @@ button.community-marker:not(.is-draft){border-radius:8px;background:var(--incide
 .favourite-marker.favourite-cloud-marker{box-shadow:0 0 0 2px #5086bb,0 1px 5px #0009}
 
 .portal-brand-link{display:inline-flex;align-items:center;flex:none;min-height:44px}
+#poi-gallery{border:1px solid var(--line);border-radius:.7rem;padding:.65rem;margin:.5rem 0;background:#f8fbfb}
+#poi-gallery-description{margin:.25rem 0}
+#poi-gallery-photos{display:flex;flex-wrap:wrap;gap:.45rem;margin:.45rem 0}
+#poi-gallery-photos summary{min-height:44px;cursor:pointer;list-style:none;border-radius:.34rem}
+#poi-gallery-photos summary:focus-visible{outline:2px solid #db841c}
+#poi-gallery-photos summary img{display:block;width:74px;height:58px;object-fit:cover;border-radius:.34rem}
+#poi-gallery-photos details[open]{flex-basis:100%}
+#poi-gallery-photos details>img{display:block;width:auto;max-width:min(100%,520px);max-height:48dvh;object-fit:contain;margin:.35rem 0}
+#poi-list{padding-left:1rem}
+#poi-list li{margin:.35rem 0}
+#poi-list li>span:first-child{display:block;font-weight:650}
+#poi-list button{margin:.15rem}
+#poi-editor{width:min(94vw,480px);max-height:88dvh;overflow:auto;border:1px solid var(--line);border-radius:.85rem;padding:1rem;background:white;color:var(--text)}
+#poi-editor::backdrop{background:#0a1f3380}
+#poi-editor select{min-height:44px}
+#poi-editor #poi-retained label{display:block}
+#poi-editor #poi-retained input{width:auto;min-height:auto;margin-right:.45rem}
+.local-poi-marker{width:29px;height:29px;min-height:29px;min-width:29px;border:2px solid white;border-radius:.45rem;background:#45326b;color:white;box-shadow:0 1px 5px #000a;display:grid;place-items:center;padding:0;font:800 .86rem system-ui;cursor:pointer}
+.local-poi-marker[data-category=restaurant]{background:#8c431f}
+.local-poi-marker[data-category=hospital]{background:#9e2924}
+.local-poi-marker[data-category=school]{background:#694798}
+.local-poi-marker[data-category=pharmacy]{background:#16643c}
+.local-poi-marker[data-category=water]{background:#1b5b87}
