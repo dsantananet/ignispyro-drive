@@ -71,3 +71,12 @@ assert.equal(normalizeOSRM({...sampleRoute,liveTraffic:false}).liveTraffic,false
 assert.equal(instruction({maneuver:{type:'merge',modifier:'left'},instruction:'<script>ola</script>'}),'Entra à esquerda.');
 await assert.rejects(fetchRoute(loc,end,{fetcher:async()=>new Response(null,{status:429})}),/Demasiados pedidos/);
 console.log('Proveniência TomTom, instruções em português e 429: OK.');
+const {incidentPalette}=await import('./dist/incident-icons.mjs');
+const channel=n=>{const x=n/255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4;};
+for(const [kind,color] of Object.entries(incidentPalette)){
+ const parts=color.slice(1).match(/../g).map(h=>channel(parseInt(h,16)));
+ assert.ok(1.05/(parts[0]*.2126+parts[1]*.7152+parts[2]*.0722+.05)>=4.5,kind+' marker contrast');
+}
+const {sanitiseFavourites}=await import('./dist/favourites.mjs');
+assert.deepEqual(sanitiseFavourites({home:{point:[-7,39]},work:{point:[999,999]},other:{point:[0,0]}}),{home:{point:[-7,39],name:'Casa'}});
+console.log('Ícones com contraste ≥4,5:1 e favoritos limitados a cinco lugares.');

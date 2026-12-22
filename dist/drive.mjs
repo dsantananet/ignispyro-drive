@@ -1,3 +1,4 @@
+import {createFavouritesUI} from './favourites.mjs';
 import {suggestions} from './iberia.mjs';
 import {makeMap,mapPoint} from './map.mjs';
 import {createRoutingUI} from './routing-ui.mjs';
@@ -53,9 +54,17 @@ free=createFreeGPS({
   community.syncNavigation();syncUpdate();
  }
 });
+const favourites=createFavouritesUI({getMap:()=>map,useDestination:point=>{
+ if(free.active()||!navigationButton.hidden){favourites.blocked();return;}
+ clear();
+ const panel=$('route-options');panel.open=true;
+ $('open-route').setAttribute('aria-expanded','true');
+ dest.value=point[1].toFixed(5)+','+point[0].toFixed(5);
+ panel.scrollIntoView({block:'nearest'});dest.focus({preventScroll:true});
+}});
 new MutationObserver(()=>{free.syncNavigation();community.syncNavigation();}).observe(navigationButton,{attributes:true,attributeFilter:['hidden']});
-makeMap().then(value=>{map=value;guide.refreshMap();community.attachMap();free.attachMap();fireSatellite.attachMap();officialFire.attachMap();syncMapState()}).catch(()=>{
- $('map-status').textContent='Mapa temporariamente indisponível.';$('map-status').classList.remove('sr-only');community.attachMap();free.attachMap();fireSatellite.attachMap();officialFire.attachMap();syncMapState();
+makeMap().then(value=>{map=value;guide.refreshMap();community.attachMap();free.attachMap();fireSatellite.attachMap();officialFire.attachMap();favourites.attachMap();syncMapState()}).catch(()=>{
+ $('map-status').textContent='Mapa temporariamente indisponível.';$('map-status').classList.remove('sr-only');community.attachMap();free.attachMap();fireSatellite.attachMap();officialFire.attachMap();favourites.attachMap();syncMapState();
 });
 const options=suggestions().map(value=>{const el=document.createElement('option');el.value=value;return el});$('iberia-places').replaceChildren(...options);
 const clear=()=>{guide.reset();dest.setCustomValidity('');gps.textContent=''};

@@ -103,6 +103,20 @@
      <li>Cortes de estrada associados a incêndios: confirmação indisponível. O trânsito TomTom continua separado.</li>
     </ul>
    </section>
+   <section class="favourites" aria-labelledby="favourites-title">
+    <h2 id="favourites-title">Favoritos</h2>
+    <p class="small">Casa, Trabalho e três outros locais. Ficam só neste navegador, sem conta nem sincronização. Neste perfil de navegador, outras pessoas podem vê-los.</p>
+    <p class="small">Só é enviado um destino ao serviço de rotas se pedires para calcular o itinerário.</p>
+    <form id="favourites-form" autocomplete="off">
+     <label for="favourite-slot">Lugar</label>
+     <select id="favourite-slot"><option value="home">Casa</option><option value="work">Trabalho</option><option value="place1">Local 1</option><option value="place2">Local 2</option><option value="place3">Local 3</option></select>
+     <label for="favourite-name">Nome (opcional)</label><input id="favourite-name" maxlength="40">
+     <label for="favourite-point">Latitude, longitude</label><input id="favourite-point" maxlength="45" placeholder="Escolhe as coordenadas do local">
+     <div class="community-actions"><button type="button" class="secondary" id="favourite-center">Usar centro do mapa</button><button type="submit" class="primary">Guardar favorito</button><button type="button" class="secondary" id="favourite-remove" disabled>Remover este favorito</button></div>
+    </form>
+    <p class="notice" role="status" id="favourite-status"></p>
+    <ul class="incident-list" id="favourite-list" aria-label="Favoritos guardados"></ul>
+   </section>
    <fieldset class="free-setup"><legend>GPS livre</legend>
     <label for="free-vehicle">Símbolo do veículo</label>
     <select id="free-vehicle"><option value="car">Carro</option><option value="motorcycle">Mota</option><option value="van">Carrinha</option><option value="truck">Camião</option></select></span>
@@ -122,4 +136,4 @@
   </div>
  </details>
 </aside>
-</div></main><footer><div>IGNISPYRO Drive <span> · </span> O mapa pede mosaicos da área mostrada. Ao pedir um itinerário, a partida e o destino são enviados ao serviço de rotas. A posição durante a orientação é processada no dispositivo.</div><p id="update-status" role="status" hidden></p><button id="update-drive" class="secondary" type="button" hidden>Atualizar aplicação</button><button id="install" type="button" class="secondary" hidden>Instalar versão web no telemóvel</button><p class="small"><a href="https://github.com/dsantananet/ignispyro-drive/releases/download/v0.3.14-beta.1/IGNISPYRO-Drive-0.3.14-beta.1.apk" target="_blank" rel="noopener noreferrer">Descarregar APK Android 0.3.14 beta 1 (pré-lançamento assinado)</a> · Ainda não está na Google Play.</p></footer></body></html>
+</div></main><footer><div>IGNISPYRO Drive <span> · </span> O mapa pede mosaicos da área mostrada. Ao pedir um itinerário, a partida e o destino são enviados ao serviço de rotas. A posição durante a orientação é processada no dispositivo.</div><p id="update-status" role="status" hidden></p><button id="update-drive" class="secondary" type="button" hidden>Atualizar aplicação</button><button id="install" type="button" class="secondary" hidden>Instalar versão web no telemóvel</button><p class="small"><a href="https://github.com/dsantananet/ignispyro-drive/releases/download/v0.3.15-beta.1/IGNISPYRO-Drive-0.3.15-beta.1.apk" target="_blank" rel="noopener noreferrer">Descarregar APK Android 0.3.15 beta 1 (pré-lançamento assinado)</a> · Ainda não está na Google Play.</p></footer></body></html>

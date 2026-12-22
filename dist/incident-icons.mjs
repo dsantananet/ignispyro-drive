@@ -21,6 +21,11 @@ export const tomtomKinds=Object.freeze({
  rain:'Chuva',ice:'Gelo',jam:'Congestionamento',laneClosed:'Via fechada',roadClosed:'Estrada cortada',
  roadWorks:'Obras',wind:'Vento',flooding:'Inundação',brokenDownVehicle:'Veículo avariado'
 });
+export const incidentPalette=Object.freeze({
+ unknown:'#475569',accident:'#B42318',slow:'#806014',jam:'#A4420A',laneClosed:'#17212B',roadClosed:'#17212B',
+ roadWorks:'#A94E15',dangerousConditions:'#765300',fog:'#17588B',rain:'#17588B',ice:'#17588B',wind:'#17588B',
+ flooding:'#17588B',brokenDownVehicle:'#4C478F',shoulder_vehicle:'#4C478F'
+});
 export const communityKinds=Object.freeze({accident:'accident',closure:'roadClosed',hazard:'dangerousConditions',jam:'jam',slow:'slow',shoulder_vehicle:'shoulder_vehicle'});
 const routeTime=value=>{
  if(typeof value!=='string'||value.length>40||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(value))return null;
@@ -40,6 +45,7 @@ export function tomtomDetails(feature){
 }
 export function attachCommunityIcon(node,type){
  const path=document.createElementNS(svg,'path'),icon=document.createElementNS(svg,'svg');
+ node.style.setProperty('--incident-color',incidentPalette[communityKinds[type]]||incidentPalette.unknown);
  icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
  path.setAttribute('d',glyphs[communityKinds[type]]||glyphs.unknown);
  path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.65');
@@ -51,8 +57,9 @@ export function installIncidentIcons(map){
   const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
   const ctx=canvas.getContext('2d');if(!ctx)continue;
   ctx.scale(2,2);
-  ctx.strokeStyle='#fff';ctx.fillStyle='#881d29';ctx.lineWidth=2;
-  ctx.beginPath();ctx.roundRect(2,2,28,28,7);ctx.fill();ctx.stroke();
+  ctx.fillStyle='#17212B';ctx.beginPath();ctx.arc(16,16,15.8,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle=incidentPalette[kind];ctx.strokeStyle='#fff';ctx.lineWidth=2;
+  ctx.beginPath();ctx.arc(16,16,13.8,0,Math.PI*2);ctx.fill();ctx.stroke();
   ctx.save();ctx.translate(4,4);
   ctx.strokeStyle='#fff';ctx.lineWidth=1.6;ctx.lineJoin='round';ctx.lineCap='round';
   ctx.stroke(new Path2D(glyphs[kind]||glyphs.unknown));ctx.restore();
