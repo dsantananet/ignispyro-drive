@@ -3,6 +3,10 @@ plugins { id 'com.android.application' }
 def routeBase = providers.gradleProperty('driveRoutingBase').orElse('').get()
 def googleWebClientId = providers.gradleProperty('driveGoogleWebClientId').orElse('').get()
 def compileCredentialAdapter = providers.gradleProperty('driveCompileGoogleAdapter').orElse('false').get() == 'true'
+def googleQa = providers.gradleProperty('driveGoogleFavoritesQa').orElse('false').get() == 'true'
+if (googleQa && !googleWebClientId) {
+    throw new GradleException('Google account QA requires the configured Drive HTTPS origin and Web OAuth client ID.')
+}
 if (googleWebClientId && !(googleWebClientId ==~ /[0-9]{6,}-[A-Za-z0-9_-]{16,}\.apps\.googleusercontent\.com/)) {
     throw new GradleException('Expected a Google OAuth Web client ID, not a credential or secret.')
 }
@@ -16,8 +20,11 @@ android {
         targetSdk 34
         buildConfigField 'String', 'ROUTING_BASE', JsonOutput.toJson(routeBase)
         buildConfigField 'String', 'DRIVE_GOOGLE_WEB_CLIENT_ID', JsonOutput.toJson(googleWebClientId)
+        buildConfigField 'boolean', 'DRIVE_GOOGLE_QA', googleQa.toString()
+        buildConfigField 'String', 'DRIVE_GOOGLE_QA_ORIGIN', JsonOutput.toJson(googleQa ? 'https://drive-qa.ignispyro.pt' : '')
+        // QA remains code 22 so the same-signed stable app can be restored in place.
         versionCode 22
-        versionName '0.3.17-beta.1'
+        versionName (googleQa ? '0.3.18-qa.1' : '0.3.17-beta.1')
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -26,6 +33,8 @@ android {
 }
 if (compileCredentialAdapter || googleWebClientId) {
     android.sourceSets.main.java.srcDir('src/google/java')
+} else {
+    android.sourceSets.main.java.srcDir('src/noGoogle/java')
 }
 dependencies {
     implementation 'org.maplibre.gl:android-sdk:11.11.0'

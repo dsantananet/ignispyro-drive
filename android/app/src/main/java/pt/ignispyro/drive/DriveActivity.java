@@ -121,6 +121,7 @@ public final class DriveActivity extends Activity {
     private final FollowCamera followCamera=new FollowCamera();
     private FavoriteBook favorites;
     private Dialog favoriteDialog;
+    private FavoriteAccountFeature accountFavorites;
     private LinearLayout favoritesRows;
     private TextView etaStatusView;
     private CheckBox autoEtaCheck;
@@ -316,6 +317,12 @@ public final class DriveActivity extends Activity {
         voiceEnabled=getPreferences(MODE_PRIVATE).getBoolean("voiceEnabled",false);
         voiceLanguage=getPreferences(MODE_PRIVATE).getString("voiceLanguage",VoiceGuidance.PT);
         if(!VoiceGuidance.knownLocale(voiceLanguage))voiceLanguage=VoiceGuidance.PT;
+        if(FavoriteAccountFeature.enabled()){
+            accountFavorites=new FavoriteAccountFeature(this,new AccountFavoriteHost(){
+                @Override public boolean canUseAccountUi(){return foreground&&!miniMap&&!tracking&&!selecting&&!selectReportPin&&favoritePin<0;}
+                @Override public void message(String text){voiceToast(text);}
+            });
+        }
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.WHITE);
@@ -460,6 +467,11 @@ public final class DriveActivity extends Activity {
         mapPanel.addView(vehicleControls);
         LinearLayout locationControls=new LinearLayout(this);
         button(locationControls,"Favoritos",this::showFavorites);
+        if(accountFavorites!=null){
+            LinearLayout accounts=new LinearLayout(this);
+            button(accounts,incidentEnglish()?"Google Account (QA)":"Conta Google (QA)",this::openFavoriteAccount);
+            mapPanel.addView(accounts);
+        }
         button(locationControls,"Precisão da localização",this::locationSettings);
         mapPanel.addView(locationControls);
         section("Incêndios e satélite",false);
@@ -1391,6 +1403,16 @@ public final class DriveActivity extends Activity {
         });
         return true;
     }
+    private void openFavoriteAccount(){
+        if(accountFavorites==null||!foreground||miniMap)return;
+        if(tracking||selecting||selectReportPin||favoritePin>=0){
+            voiceToast(incidentEnglish()?"Pause navigation and finish any selection first.":"Pausa a navegação e termina a seleção antes de abrir a conta.");
+            return;
+        }
+        dismissMapPanel();
+        if(favoriteDialog!=null)favoriteDialog.dismiss();
+        accountFavorites.open();
+    }
     private void showFavorites(){
         if(!foreground||miniMap)return;
         dismissMapPanel();
@@ -1404,6 +1426,11 @@ public final class DriveActivity extends Activity {
         etaStatusView=new TextView(this);etaStatusView.setText(etaStatus);etaStatusView.setPadding(dp(4),dp(8),dp(4),dp(4));
         content.addView(etaStatusView);
         LinearLayout actions=new LinearLayout(this);button(actions,"Atualizar tempos",()->beginFavoriteEta(false));content.addView(actions);
+        if(accountFavorites!=null){
+            LinearLayout accounts=new LinearLayout(this);
+            button(accounts,incidentEnglish()?"Google Account (QA)":"Conta Google (QA)",this::openFavoriteAccount);
+            content.addView(accounts);
+        }
         autoEtaCheck=new CheckBox(this);
         autoEtaCheck.setText("Atualizar tempos ao abrir");autoEtaCheck.setChecked(autoEta);
         autoEtaCheck.setOnClickListener(v->{
@@ -2545,7 +2572,7 @@ public final class DriveActivity extends Activity {
         if(mapResumed){mapView.onPause();mapResumed=false;}
         mapView.onStop();super.onStop();
     }
-    @Override public void onDestroy(){ ++routeGeneration; ++addressGeneration; addressIo.shutdownNow(); feedbackIo.shutdownNow(); routes.shutdownNow(); etaIo.shutdownNow(); communityIo.shutdownNow(); fireIo.shutdownNow(); if(speech!=null){speech.shutdown();speech=null;} mapView.onDestroy(); super.onDestroy(); }
+    @Override public void onDestroy(){ ++routeGeneration; ++addressGeneration; if(accountFavorites!=null)accountFavorites.close(); addressIo.shutdownNow(); feedbackIo.shutdownNow(); routes.shutdownNow(); etaIo.shutdownNow(); communityIo.shutdownNow(); fireIo.shutdownNow(); if(speech!=null){speech.shutdown();speech=null;} mapView.onDestroy(); super.onDestroy(); }
     @Override public void onLowMemory(){ super.onLowMemory(); mapView.onLowMemory(); }
     @Override public void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out); mapView.onSaveInstanceState(out); out.putBoolean("hybrid",hybrid); out.putBoolean("showTraffic",showTraffic);

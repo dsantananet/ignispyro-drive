@@ -16,7 +16,7 @@ final class GoogleAccountPolicy {
         return value!=null&&value.matches("[A-Za-z0-9_\\-]{24,256}");
     }
     static boolean firstParty(String configuredOrigin) {
-        return configuredOrigin!=null&&"https://drive.ignispyro.pt".equals(configuredOrigin.replaceAll("/+$",""));
+        return configuredOrigin!=null&&"https://drive-qa.ignispyro.pt".equals(configuredOrigin.replaceAll("/+$",""));
     }
     static final class Epoch {
         private long generation=1;

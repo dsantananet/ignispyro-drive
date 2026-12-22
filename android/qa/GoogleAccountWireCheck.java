@@ -12,7 +12,7 @@ public final class GoogleAccountWireCheck {
     private static String wire;
     private static Stub call;
     private static final long NOW=1_800_000_000L;
-    private static final String BASE="https://drive.ignispyro.pt", GOOGLE_CLIENT_FIXTURE="123456789012-fictionalSampleClientAbcd.apps.googleusercontent.com";
+    private static final String BASE="https://drive-qa.ignispyro.pt", GOOGLE_CLIENT_FIXTURE="123456789012-fictionalSampleClientAbcd.apps.googleusercontent.com";
     private static final String ONE="TokenOfFixtureAccountOneOnly_01",TWO="TokenOfFixtureAccountTwoOnly_02";
     private static final String NONCE="nonce_fixture_0123456789abcdefgh",ID="challenge_fixture_0123456789abcde";
     private static final String GOOGLE_TOKEN="fakeHeader.fakePayload.fakeSignature"; // No actual token.

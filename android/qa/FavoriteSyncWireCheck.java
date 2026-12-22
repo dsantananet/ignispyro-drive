@@ -11,7 +11,7 @@ public final class FavoriteSyncWireCheck {
     private static int status=200,checks;
     private static String wire="{\"revision\":0,\"slots\":[]}";
     private static Stub call;
-    private static final String BASE="https://drive.ignispyro.pt";
+    private static final String BASE="https://drive-qa.ignispyro.pt";
     private static final String TOKEN="fixture-token.not-an-account";
     private static void test(boolean yes,String name){if(!yes)throw new AssertionError(name);checks++;}
     static final class Stub extends HttpsURLConnection {
