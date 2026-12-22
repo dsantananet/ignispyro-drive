@@ -24,7 +24,7 @@ class Server(SimpleHTTPRequestHandler):
    if state['get_status']!=200:return self.emit(state['get_status'],{"error":"unavailable"})
    w,s,e,n=map(float,query['bbox'][0].split(','));lon,lat=(w+e)/2,(s+n)/2
    expires=4 if state['expires_soon'] else 3600
-   data=[report("hazard",lon,lat,expires),report("closure",lon,lat,-10)]
+   data=[report(state["kind"],lon,lat,expires),report("closure",lon,lat,-10)]
    return self.emit(200,{"reports":data,"truncated":False})
   if self.path.startswith('/api/traffic/'):return self.emit(503)
   return super().do_GET()
@@ -50,7 +50,8 @@ with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Server,directory=str(
  base=f'http://127.0.0.1:{server.server_port}'
  browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH','/usr/bin/chromium'),args=['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader','--disable-dev-shm-usage'])
  for fallback in (False,True):
-  state.update(gets=[],posts=[],deletes=[],routes=[],status=201,get_status=200,expires_soon=False)
+  kind,label=('shoulder_vehicle','Veículo na berma') if fallback else ('slow','Abrandamento')
+  state.update(gets=[],posts=[],deletes=[],routes=[],status=201,get_status=200,expires_soon=False,kind=kind)
   context=browser.new_context(viewport={'width':390,'height':844},permissions=['geolocation'],geolocation={'latitude':39.82001,'longitude':-7.49001,'accuracy':7},service_workers='block')
   page=context.new_page()
   errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
@@ -66,7 +67,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Server,directory=str(
    zoom.click(); page.wait_for_timeout(330 if fallback else 355)
   at('show-community').check()
   expect(at('community-feed-status')).to_contain_text('1 alerta da comunidade')
-  marker=page.get_by_role('button',name='Perigo na via · Por confirmar')
+  marker=page.get_by_role('button',name=label+' · Por confirmar')
   expect(marker).to_have_count(1)
   marker.click()
   popup=page.locator('.leaflet-popup-content' if fallback else '.maplibregl-popup-content')
@@ -108,12 +109,12 @@ with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Server,directory=str(
   at('community-delete').click();expect(at('community-status')).to_have_text('Alerta retirado.')
   assert state['deletes']==[{'id':state['recent']['id'],'deleteToken':'mock-private-token'}]
   at('community-open').click();at('community-stopped').check()
-  at('community-type').select_option('accident')
+  at('community-type').select_option(kind)
   at('community-gps').click();expect(at('community-point')).to_contain_text('GPS pontual')
   assert page.evaluate('gpsReads')==1 and len(state['posts'])==1
   at('community-consent').check();state['status']=429
   at('community-send').click();expect(at('community-status')).to_contain_text('Limite temporário')
-  assert state['posts'][-1]=={'type':'accident','lon':-7.49001,'lat':39.82001,'consent':True}
+  assert state['posts'][-1]=={'type':kind,'lon':-7.49001,'lat':39.82001,'consent':True}
   state['status']=503
   at('community-send').click();expect(at('community-status')).to_contain_text('Não foi possível confirmar')
   state['status']=200

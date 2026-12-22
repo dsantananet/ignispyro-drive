@@ -1,4 +1,4 @@
-const Types=new Set(['accident','closure','hazard','jam']);
+const Types=new Set(['accident','closure','hazard','jam','slow','shoulder_vehicle']);
 const box=[-32,27,5,45];
 const regions=[[-10,35.8,5,44.5],[-31.6,36.7,-24.4,40.1],[-17.5,32.2,-16,33.3],[-18.4,27.3,-13.1,29.7]];
 const path='/api/community/reports', internal='/community-v1';

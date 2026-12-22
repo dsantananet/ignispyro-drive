@@ -1,6 +1,6 @@
 const API='/api/community/reports';
 const FILTER=[-32,27,5,45];
-const TYPES={accident:['Acidente','!'],closure:['Estrada cortada','×'],hazard:['Perigo na via','▲'],jam:['Congestionamento','≋']};
+const TYPES={accident:['Acidente','!'],closure:['Estrada cortada','×'],hazard:['Perigo na via','▲'],jam:['Congestionamento','≋'],slow:['Abrandamento','≈'],shoulder_vehicle:['Veículo na berma','▣']};
 const TTL=60*60*1000;
 const clock=new Intl.DateTimeFormat('pt-PT',{hour:'2-digit',minute:'2-digit'});
 const clamp=(x,min,max)=>Math.max(min,Math.min(x,max));
