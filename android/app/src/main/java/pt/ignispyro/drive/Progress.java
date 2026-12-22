@@ -14,7 +14,7 @@ final class Progress {
     private final List<Point> path, maneuvers;
     private final double[] cumulative, steps;
     private int next;
-    private double along;
+    private double along,lastProjected;
     private long lastTime;
     private boolean started,finished;
     Progress(List<Point> path,List<Point> maneuvers) {
@@ -44,6 +44,7 @@ final class Progress {
         if(!started&&distance(point,path.get(0))>120) return OFF_ROUTE;
         lastTime=elapsedMillis;
         started=true;
+        lastProjected=pos.along;
         along=Math.max(along,pos.along);
         double total=cumulative[path.size()-1];
         Point end=maneuvers.get(maneuvers.size()-1);
@@ -53,6 +54,16 @@ final class Progress {
         }
         while(next<steps.length-1 && along>steps[next]+8) next++;
         return next;
+    }
+    double projectedAlong(){return lastProjected;}
+    double distanceToStep(int step){return step>=0&&step<steps.length?steps[step]-lastProjected:Double.NaN;}
+    double forwardBearing(){
+        if(!started||path.size()<2)return Double.NaN;
+        int segment=1;
+        while(segment<cumulative.length-1&&cumulative[segment]<=lastProjected+2)segment++;
+        Point a=path.get(segment-1),b=path.get(segment);
+        double east=(b.lon-a.lon)*Math.cos(Math.toRadians((a.lat+b.lat)/2)),north=b.lat-a.lat;
+        return east==0&&north==0?Double.NaN:(Math.toDegrees(Math.atan2(east,north))+360)%360;
     }
     static double distance(Point a,Point b) {
         double x=(a.lon-b.lon)*DEG_LAT*Math.cos(Math.toRadians((a.lat+b.lat)/2));

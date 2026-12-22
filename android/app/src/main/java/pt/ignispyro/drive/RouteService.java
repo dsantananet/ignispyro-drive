@@ -25,11 +25,14 @@ final class RouteService {
     static final class Result {
         final String geometry;
         final double distance,duration;
-        final List<String> steps;
+        final List<String> steps,portugueseSpeech,englishSpeech;
         final List<Progress.Point> path, maneuvers;
-        Result(String g,double distance,double duration,List<String> steps,List<Progress.Point> path,List<Progress.Point> maneuvers) {
+        Result(String g,double distance,double duration,List<String> steps,List<Progress.Point> path,List<Progress.Point> maneuvers,
+               List<String> portugueseSpeech,List<String> englishSpeech) {
             geometry=g; this.distance=distance; this.duration=duration;
             this.steps=Collections.unmodifiableList(steps);
+            this.portugueseSpeech=Collections.unmodifiableList(portugueseSpeech);
+            this.englishSpeech=Collections.unmodifiableList(englishSpeech);
             this.path=Collections.unmodifiableList(path); this.maneuvers=Collections.unmodifiableList(maneuvers);
         }
     }
@@ -45,10 +48,14 @@ final class RouteService {
         return lon>=-10 && lon<=4 && lat>=35.8 && lat<=44;
     }
     static Result fetch(String base,double lon1,double lat1,double lon2,double lat2) throws Exception {
+        return fetch(base,lon1,lat1,lon2,lat2,VoiceGuidance.PT);
+    }
+    static Result fetch(String base,double lon1,double lat1,double lon2,double lat2,String language) throws Exception {
+        if(!VoiceGuidance.knownLocale(language))throw new IOException("Invalid language");
         if (!isValidBase(base) || !inIberia(lon1,lat1) || !inIberia(lon2,lat2)) throw new IOException("Invalid route request");
         String origin=base.replaceAll("/+$","");
-        byte[] body=String.format(Locale.ROOT,"{\"start\":[%.6f,%.6f],\"end\":[%.6f,%.6f]}",
-            lon1,lat1,lon2,lat2).getBytes(StandardCharsets.UTF_8);
+        byte[] body=String.format(Locale.ROOT,"{\"start\":[%.6f,%.6f],\"end\":[%.6f,%.6f],\"language\":\"%s\"}",
+            lon1,lat1,lon2,lat2,language).getBytes(StandardCharsets.UTF_8);
         HttpsURLConnection http=(HttpsURLConnection)new URL(origin+"/api/route").openConnection();
         http.setConnectTimeout(6000); http.setReadTimeout(13000);
         http.setInstanceFollowRedirects(false);
@@ -98,7 +105,8 @@ final class RouteService {
         double distance=route.getDouble("distance"), duration=route.getDouble("duration");
         if(!Double.isFinite(distance)||!Double.isFinite(duration)||distance<0||duration<0)
             throw new IOException("Invalid totals");
-        List<String> steps=new ArrayList<>();
+        List<String> steps=new ArrayList<>(),portugueseSpeech=new ArrayList<>(),englishSpeech=new ArrayList<>();
+        String trustedLanguage=data.optString("guidanceLanguage");
         List<Progress.Point> maneuvers=new ArrayList<>();
         JSONArray legs=route.getJSONArray("legs");
         for(int i=0;i<legs.length();i++) {
@@ -114,13 +122,16 @@ final class RouteService {
                 String name=entry.optString("name").trim(), ref=entry.optString("ref").trim();
                 String street=name.isEmpty()?ref:name;
                 String provided=plainInstruction(entry.opt("instruction"));
-                String action=provided.isEmpty()?label(type,mod,maneuver.optInt("exit")):provided;
+                int exit=maneuver.optInt("exit");
+                portugueseSpeech.add(VoiceGuidance.speech(VoiceGuidance.PT,trustedLanguage,provided,type,mod,exit));
+                englishSpeech.add(VoiceGuidance.speech(VoiceGuidance.EN,trustedLanguage,provided,type,mod,exit));
+                String action=provided.isEmpty()?label(type,mod,exit):provided;
                 steps.add(String.format(Locale.ROOT,"%d. %s%s%s",steps.size()+1,action,
                     street.isEmpty()||!provided.isEmpty()?"":" · "+street,
                     entry.optDouble("distance",0)>0?" · "+Math.round(entry.optDouble("distance"))+" m":""));
             }
         }
-        return new Result(geometry.toString(),distance,duration,steps,path,maneuvers);
+        return new Result(geometry.toString(),distance,duration,steps,path,maneuvers,portugueseSpeech,englishSpeech);
     }
     private static String plainInstruction(Object raw) {
         if(!(raw instanceof String))return "";

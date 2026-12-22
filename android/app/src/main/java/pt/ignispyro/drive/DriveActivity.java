@@ -94,6 +94,14 @@ public final class DriveActivity extends Activity {
     private MapLibreMap map;
     private final ExecutorService routes = Executors.newSingleThreadExecutor();
     private Button routeButton, followButton;
+    private ImageButton speakerButton;
+    private Button voiceLanguageButton;
+    private final VoiceGuidance voicePolicy=new VoiceGuidance();
+    private android.speech.tts.TextToSpeech speech;
+    private boolean voiceEnabled,speechInitialized,speechInitFinished,speechReady;
+    private String voiceLanguage=VoiceGuidance.PT;
+    private int announcementId;
+    private long routeReadyAt;
     private LinearLayout destinationControls, routeControls, mapPanel;
     private Dialog mapOptions;
     private static final int GPS_PERMISSION=482;
@@ -124,6 +132,7 @@ public final class DriveActivity extends Activity {
     private final Handler gpsUi=new Handler(Looper.getMainLooper());
     private final Runnable gpsTimeout=()->{
         if(!tracking||!navigationVisible())return;
+        pauseVoice();
         fix=null;
         if(recenterButton!=null)recenterButton.setEnabled(false);
         if(map!=null)map.getStyle(this::drawPosition);
@@ -217,6 +226,9 @@ public final class DriveActivity extends Activity {
         hybrid = saved != null && saved.getBoolean("hybrid");
         showTraffic=saved==null || saved.getBoolean("showTraffic",true);
         vehicle=Math.max(0,Math.min(VEHICLES.length-1,getPreferences(MODE_PRIVATE).getInt("vehicle",0)));
+        voiceEnabled=getPreferences(MODE_PRIVATE).getBoolean("voiceEnabled",false);
+        voiceLanguage=getPreferences(MODE_PRIVATE).getString("voiceLanguage",VoiceGuidance.PT);
+        if(!VoiceGuidance.knownLocale(voiceLanguage))voiceLanguage=VoiceGuidance.PT;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.WHITE);
@@ -300,6 +312,7 @@ public final class DriveActivity extends Activity {
         mapPanel.addView(communityControls);
         LinearLayout vehicleControls=new LinearLayout(this);
         vehicleButton=button(vehicleControls,"Veículo: "+VEHICLES[vehicle],this::chooseVehicle);
+        voiceLanguageButton=button(vehicleControls,"Voz: "+voiceLanguage,this::chooseVoiceLanguage);
         mapPanel.addView(vehicleControls);
         LinearLayout fireControls=new LinearLayout(this);
         frpButton=button(fireControls,"FRP satélite (24 h)",this::toggleFrp);
@@ -328,6 +341,13 @@ public final class DriveActivity extends Activity {
         followButton=button(routing,"Iniciar navegação",this::toggleFollowing);
         followButton.setEnabled(false);
         button(routing,"Limpar", this::clearRoute);
+        speakerButton=new ImageButton(this);
+        speakerButton.setMinimumWidth(dp(46));
+        speakerButton.setMinimumHeight(dp(48));
+        speakerButton.setOnClickListener(v->toggleVoice());
+        speakerButton.setOnLongClickListener(v->{chooseVoiceLanguage();return true;});
+        routing.addView(speakerButton,new LinearLayout.LayoutParams(dp(46),dp(48)));
+        updateSpeaker();
         root.addView(routing);
         routeControls=routing;
         routeControls.setVisibility(android.view.View.GONE);
@@ -942,6 +962,7 @@ public final class DriveActivity extends Activity {
     }
     private void clearRoute() {
         ++routeGeneration;
+        voicePolicy.reset();
         gpsPermission.cancel();
         stopFindingOrigin(null);
         stopFollowing(null);
@@ -986,13 +1007,16 @@ public final class DriveActivity extends Activity {
         selecting = false;
         final LatLng a = origin, b = destination;
         final int request = ++routeGeneration;
+        final String requestLanguage=voiceLanguage;
         routingStatus.setText("A calcular o percurso…");
         routes.submit(() -> {
             try {
                 RouteService.Result result = RouteService.fetch(BuildConfig.ROUTING_BASE,
-                    a.getLongitude(),a.getLatitude(),b.getLongitude(),b.getLatitude());
+                    a.getLongitude(),a.getLatitude(),b.getLongitude(),b.getLatitude(),requestLanguage);
                 runOnUiThread(() -> {
                     if (isDestroyed() || request != routeGeneration) return;
+                    voicePolicy.reset();
+                    routeReadyAt=SystemClock.elapsedRealtime();
                     currentRoute = result;
                     gpsProgress=new Progress(result.path,result.maneuvers);
                     followButton.setEnabled(gpsProgress.isUsable());
@@ -1175,6 +1199,7 @@ public final class DriveActivity extends Activity {
         }
     }
     private void stopFollowing(String status) {
+        pauseVoice();
         tracking=false;
         if(miniMap){setMiniMap(false);finish();}
         updatePictureInPicture();
@@ -1210,6 +1235,7 @@ public final class DriveActivity extends Activity {
         Progress.Point position=new Progress.Point(location.getLongitude(),location.getLatitude());
         int step=gpsProgress.update(position,location.hasAccuracy()?location.getAccuracy():Double.NaN,fixMs,nowMs);
         if(step==Progress.UNRELIABLE) {
+            pauseVoice();
             fix=null;
             map.getStyle(this::drawPosition);
             routingStatus.setText("GPS sem precisão suficiente. Instruções em pausa.");
@@ -1226,9 +1252,14 @@ public final class DriveActivity extends Activity {
         else if(firstFix && step>=0 && map.getCameraPosition().zoom<13.0)
             map.moveCamera(CameraUpdateFactory.newLatLngZoom(new LatLng(position.lat,position.lon),13.0));
         else map.moveCamera(CameraUpdateFactory.newLatLng(new LatLng(position.lat,position.lon)));
-        if(step==Progress.OFF_ROUTE) routingStatus.setText("Fora do percurso ou longe da partida. Não há recálculo automático.");
-        else if(step==Progress.FINISHED) stopFollowing("Chegaste ao destino.");
-        else routingStatus.setText(currentRoute.steps.get(step));
+        if(step==Progress.OFF_ROUTE){
+            pauseVoice();
+            routingStatus.setText("Fora do percurso ou longe da partida. Não há recálculo automático.");
+        }else if(step==Progress.FINISHED)stopFollowing("Chegaste ao destino.");
+        else {
+            routingStatus.setText(currentRoute.steps.get(step));
+            speakRouteStep(location,step,fixMs,nowMs);
+        }
     }
     private void toggleFree(){
         if(freeTracking){stopFollowing("Condução livre parada.");return;}
@@ -1446,6 +1477,99 @@ public final class DriveActivity extends Activity {
         }
         updateVehicleMarker();
     }
+    private void chooseVoiceLanguage(){
+        if(!foreground||miniMap)return;
+        new AlertDialog.Builder(this).setTitle("Idioma da voz")
+            .setSingleChoiceItems(new String[]{"Português (Portugal)","English (United Kingdom)"},
+                VoiceGuidance.EN.equals(voiceLanguage)?1:0,(dialog,index)->{
+                    String chosen=index==1?VoiceGuidance.EN:VoiceGuidance.PT;
+                    if(!chosen.equals(voiceLanguage)){
+                        pauseVoice();voiceLanguage=chosen;
+                        getPreferences(MODE_PRIVATE).edit().putString("voiceLanguage",voiceLanguage).apply();
+                        updateSpeaker();
+                        if(voiceEnabled)ensureSpeech(true);
+                    }
+                    dialog.dismiss();
+                }).setNegativeButton("Fechar",null).show();
+    }
+    private void updateSpeaker(){
+        if(speakerButton!=null){
+            speakerButton.setImageResource(voiceEnabled?android.R.drawable.ic_lock_silent_mode_off:
+                android.R.drawable.ic_lock_silent_mode);
+            speakerButton.setContentDescription(voiceEnabled?"Desligar voz de navegação":"Ligar voz de navegação");
+            if(Build.VERSION.SDK_INT>=26)speakerButton.setTooltipText(voiceEnabled?"Com voz":"Sem voz");
+        }
+        if(voiceLanguageButton!=null)voiceLanguageButton.setText("Voz: "+voiceLanguage);
+    }
+    private void toggleVoice(){
+        if(!foreground||miniMap)return;
+        voiceEnabled=!voiceEnabled;
+        getPreferences(MODE_PRIVATE).edit().putBoolean("voiceEnabled",voiceEnabled).apply();
+        updateSpeaker();
+        if(voiceEnabled)ensureSpeech(true);
+        else pauseVoice();
+    }
+    private void ensureSpeech(boolean explain){
+        if(!voiceEnabled)return;
+        if(speech==null){
+            speech=new android.speech.tts.TextToSpeech(getApplicationContext(),
+                status->gpsUi.post(()->{
+                    if(speech==null||isDestroyed())return;
+                    speechInitFinished=true;
+                    speechInitialized=status==android.speech.tts.TextToSpeech.SUCCESS;
+                    selectLocalVoice(explain);
+                }));
+        }else if(speechInitFinished)selectLocalVoice(explain);
+        else if(explain&&!speechReady)voiceToast("A preparar o motor de voz do Android.");
+    }
+    private void voiceToast(String message){
+        if(foreground&&!miniMap)Toast.makeText(this,message,Toast.LENGTH_LONG).show();
+    }
+    private void selectLocalVoice(boolean explain){
+        speechReady=false;
+        if(!voiceEnabled)return;
+        Locale locale=Locale.forLanguageTag(voiceLanguage);
+        int availability=speechInitialized?speech.isLanguageAvailable(locale):
+            android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED;
+        if(availability==android.speech.tts.TextToSpeech.LANG_MISSING_DATA||
+            availability==android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED){
+            if(explain)voiceToast("Voz "+voiceLanguage+" indisponível. Instala os dados de voz nas definições do Android.");
+            return;
+        }
+        java.util.Set<android.speech.tts.Voice> voices=speech.getVoices();
+        android.speech.tts.Voice best=null;
+        if(voices!=null)for(android.speech.tts.Voice candidate:voices){
+            if(candidate.isNetworkConnectionRequired()||!locale.equals(candidate.getLocale())||
+                (candidate.getFeatures()!=null&&candidate.getFeatures().contains("notInstalled")))continue;
+            if(best==null||candidate.getQuality()>best.getQuality()||
+                (candidate.getQuality()==best.getQuality()&&candidate.getLatency()<best.getLatency()))best=candidate;
+        }
+        if(best!=null&&speech.setVoice(best)==android.speech.tts.TextToSpeech.SUCCESS){
+            int audio=speech.setAudioAttributes(new android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
+            speechReady=audio==android.speech.tts.TextToSpeech.SUCCESS;
+            if(explain)voiceToast(speechReady?"Voz "+voiceLanguage+" ligada.":"O Android não conseguiu ativar o áudio de navegação.");
+        }else if(explain)voiceToast("Instala uma voz "+voiceLanguage+" offline nas definições do Android.");
+    }
+    private void pauseVoice(){
+        voicePolicy.pause();
+        if(speech!=null&&speechReady)speech.stop();
+    }
+    private void speakRouteStep(Location location,int step,long stamp,long now){
+        if(!voiceEnabled||!speechReady||speech==null||!navigationVisible()||!tracking||freeTracking||
+            selectReportPin||destination==null)return;
+        if(routeReadyAt<=0||now-routeReadyAt>8*60*60_000L){pauseVoice();return;}
+        java.util.List<String> phrases=VoiceGuidance.EN.equals(voiceLanguage)?
+            currentRoute.englishSpeech:currentRoute.portugueseSpeech;
+        double speed=location.hasSpeed()?location.getSpeed():Double.NaN;
+        double course=FreeGps.heading(speed,location.hasBearing()?location.getBearing():Double.NaN,headingAccuracy(location));
+        VoiceGuidance.Cue cue=voicePolicy.next(phrases,step,gpsProgress.projectedAlong(),gpsProgress.distanceToStep(step),
+            location.hasAccuracy()?location.getAccuracy():Double.NaN,speed,course,gpsProgress.forwardBearing(),
+            stamp,now,voiceLanguage,true);
+        if(cue!=null&&speech.speak(cue.text,android.speech.tts.TextToSpeech.QUEUE_FLUSH,null,"drive-"+(++announcementId))
+            ==android.speech.tts.TextToSpeech.SUCCESS)voicePolicy.spoken(cue);
+    }
     private void showSteps() {
         if (currentRoute == null) return;
         TextView list = new TextView(this);
@@ -1458,14 +1582,15 @@ public final class DriveActivity extends Activity {
             .setView(scroll).setPositiveButton("Fechar",null).show();
     }
     @Override public void onStart(){ super.onStart(); mapView.onStart(); }
-    @Override public void onResume(){ super.onResume(); foreground=true; if(!mapResumed){mapView.onResume();mapResumed=true;} resumeGpsPermission(); if(frpEnabled){gpsUi.removeCallbacks(frpTick);gpsUi.post(frpTick);} if(officialEnabled){gpsUi.removeCallbacks(officialTick);gpsUi.post(officialTick);} gpsUi.removeCallbacks(reportsTick); gpsUi.post(reportsTick); if(showTraffic)gpsUi.post(trafficRefresh); }
-    @Override public void onPause(){ foreground=false; gpsUi.removeCallbacks(expireReportPin); lastReportLocation=null; gpsUi.removeCallbacks(frpTick); gpsUi.removeCallbacks(officialTick); selectReportPin=false; gpsUi.removeCallbacks(reportsTick); stopFindingOrigin(null); gpsUi.removeCallbacks(trafficRefresh); super.onPause(); }
+    @Override public void onResume(){ super.onResume(); foreground=true; if(!mapResumed){mapView.onResume();mapResumed=true;} resumeGpsPermission(); if(voiceEnabled)ensureSpeech(false); if(frpEnabled){gpsUi.removeCallbacks(frpTick);gpsUi.post(frpTick);} if(officialEnabled){gpsUi.removeCallbacks(officialTick);gpsUi.post(officialTick);} gpsUi.removeCallbacks(reportsTick); gpsUi.post(reportsTick); if(showTraffic)gpsUi.post(trafficRefresh); }
+    @Override public void onPause(){ foreground=false; if(Build.VERSION.SDK_INT<26||!isInPictureInPictureMode())pauseVoice(); gpsUi.removeCallbacks(expireReportPin); lastReportLocation=null; gpsUi.removeCallbacks(frpTick); gpsUi.removeCallbacks(officialTick); selectReportPin=false; gpsUi.removeCallbacks(reportsTick); stopFindingOrigin(null); gpsUi.removeCallbacks(trafficRefresh); super.onPause(); }
     @Override public void onStop(){
+        pauseVoice();
         if(tracking)stopFollowing(freeTracking?"Condução livre parada. Toca para retomar.":"Seguimento em pausa. Toca em Iniciar navegação para retomar.");
         if(mapResumed){mapView.onPause();mapResumed=false;}
         mapView.onStop();super.onStop();
     }
-    @Override public void onDestroy(){ ++routeGeneration; routes.shutdownNow(); communityIo.shutdownNow(); fireIo.shutdownNow(); mapView.onDestroy(); super.onDestroy(); }
+    @Override public void onDestroy(){ ++routeGeneration; routes.shutdownNow(); communityIo.shutdownNow(); fireIo.shutdownNow(); if(speech!=null){speech.shutdown();speech=null;} mapView.onDestroy(); super.onDestroy(); }
     @Override public void onLowMemory(){ super.onLowMemory(); mapView.onLowMemory(); }
     @Override public void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out); mapView.onSaveInstanceState(out); out.putBoolean("hybrid",hybrid); out.putBoolean("showTraffic",showTraffic);
