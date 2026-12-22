@@ -1,5 +1,5 @@
-const NAME='ignis-drive-shell-v20-mapa-contexto-feedback';
-const ASSETS=['./','./index.html','./drive.css','./drive.mjs','./free-gps.mjs','./fire-satellite.mjs','./fire-official.mjs','./community.mjs','./map.mjs','./routes.mjs','./routing.mjs','./routing-ui.mjs','./traffic-map.mjs','./incident-icons.mjs','./favourites.mjs','./place-search.mjs','./feedback.mjs','./iberia.mjs','./data/geo-iberia.mjs','./manifest.webmanifest','./ignispyro-logo.webp','./icon.svg','./icon-drive-192.png','./icon-drive-512.png','./apple-touch-icon.png'];
+const NAME='ignis-drive-shell-v21-google-sync-staging';
+const ASSETS=['./','./index.html','./drive.css','./drive.mjs','./free-gps.mjs','./fire-satellite.mjs','./fire-official.mjs','./community.mjs','./map.mjs','./routes.mjs','./routing.mjs','./routing-ui.mjs','./traffic-map.mjs','./incident-icons.mjs','./favourites.mjs','./favorites-merge.mjs','./google-favorites-web.mjs','./google-favorites-panel.mjs','./place-search.mjs','./feedback.mjs','./iberia.mjs','./data/geo-iberia.mjs','./manifest.webmanifest','./ignispyro-logo.webp','./icon.svg','./icon-drive-192.png','./icon-drive-512.png','./apple-touch-icon.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(NAME).then(c=>c.addAll(ASSETS))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('ignis-drive-shell-')&&k!==NAME).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{

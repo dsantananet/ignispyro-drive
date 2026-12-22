@@ -1,3 +1,5 @@
+import {GoogleDriveAuthDO,GoogleFavoritesDO,isGoogleDrivePath,googleDriveFeature} from './google-drive-feature.mjs';
+export {GoogleDriveAuthDO,GoogleFavoritesDO};
 import {isFeedback,isFeedbackInternal,isFeedbackSummary,isFeedbackSummaryInternal,feedbackEdge,feedbackSummaryEdge,makeFeedbackData} from './feedback.mjs';
 import {createPublicGeocodeData,makeSQLPublicGeocodeStore} from './osm-geocode.mjs';
 import {handleGeocode} from './geocode.mjs';
@@ -13,7 +15,7 @@ export class DriveQuota {
   constructor(ctx,env){this.ctx=ctx;this.sql=ctx.storage.sql;this.satellite=createSatelliteSnapshot(ctx);this.fogos=createOfficialFireSnapshot(ctx,env);
     this.sql.exec('CREATE TABLE IF NOT EXISTS counter (month TEXT PRIMARY KEY, used INTEGER NOT NULL)');
     this.geocodeEnabled=env?.GEOCODE_PROVIDER==='osm-public-beta';
-    this.geocode=null;this.feedback=null;this.feedbackEnabled=env?.FEEDBACK_ENABLED==='on';this.feedbackSummaryEnabled=Boolean(env?.FEEDBACK_ADMIN_TOKEN);
+    this.geocode=null;this.feedback=null;this.feedbackEnabled=env?.FEEDBACK_ENABLED==='on';this.feedbackSummaryEnabled=Boolean(env?.FEEDBACK_ADMIN_TOKEN||env?.GOOGLE_FEEDBACK_OWNER_ENABLED==='on'&&env?.GOOGLE_FAVORITES_ENABLED==='on'&&env?.DRIVE_GOOGLE_ADMIN_SUB);
   }
   async fetch(req){
     const pathname=new URL(req.url).pathname;
@@ -56,8 +58,13 @@ async function reserve(env,name) {
 }
 const traffic=createTrafficHandler();
 export function createWorker({fetcher=fetch,cache=()=>globalThis.caches?.default}={}){
+ const googleHandlers=new WeakMap();
  return {async fetch(req,env,ctx){
   const u=new URL(req.url);
+  if(isGoogleDrivePath(u.pathname)){
+   let handler=googleHandlers.get(env);if(!handler){handler=googleDriveFeature(env);googleHandlers.set(env,handler);}
+   return handler(req);
+  }
   if(isFeedback(u.pathname))return feedbackEdge(req,env);
   if(isFeedbackSummary(u.pathname))return feedbackSummaryEdge(req,env);
   if(isFireSatellite(u.pathname))return satelliteEdge(req,env);

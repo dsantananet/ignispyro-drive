@@ -76,5 +76,15 @@ export function createFavouritesUI({getMap,useDestination,dom=document}){
  data=read();render();
  return {attachMap:render,atSlot:id=>Object.hasOwn(slots,id)?data[id]:null,
   saveAt(id,custom,p){return Object.hasOwn(slots,id)&&isPoint(p)&&store(sanitiseFavourites({...data,[id]:{name:custom,point:p}}));},
+  exportSync(){return Object.keys(slots).flatMap((key,slot)=>data[key]?[{slot,name:data[key].name,lon:data[key].point[0],lat:data[key].point[1]}]:[]);},
+  replaceSync(values){
+   if(!Array.isArray(values)||values.length>5)return false;
+   const next={},names=Object.keys(slots);
+   for(const v of values){
+    if(!v||!Number.isInteger(v.slot)||!names[v.slot]||Object.hasOwn(next,names[v.slot])||!isPoint([v.lon,v.lat])||!compact(v.name))return false;
+    next[names[v.slot]]={name:v.name,point:[v.lon,v.lat]};
+   }
+   return store(sanitiseFavourites(next));
+  },
   blocked(){status.textContent='Termina a orientação em segurança antes de escolher um novo destino.';}};
 }

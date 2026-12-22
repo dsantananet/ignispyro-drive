@@ -1,0 +1,43 @@
+name = "ignispyro-drive-qa"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["fetch_redirect_error"]
+workers_dev = false
+preview_urls = false
+keep_vars = true
+routes = [{ pattern = "drive-qa.ignispyro.pt", custom_domain = true }]
+
+[vars]
+PUBLIC_ORIGIN = "https://drive-qa.ignispyro.pt"
+GEOCODE_PROVIDER = "disabled"
+FEEDBACK_ENABLED = "off"
+COMMUNITY_REPORTS_ENABLED = "off"
+SATELLITE_FRP_ENABLED = "off"
+FOGOS_PT_ENABLED = "off"
+GOOGLE_FAVORITES_ENABLED = "on"
+GOOGLE_DRIVE_TEST_ONLY = "on"
+GOOGLE_FEEDBACK_OWNER_ENABLED = "off"
+DRIVE_GOOGLE_WEB_CLIENT_ID = "465315846016-qkuhav25c50qjlgnisarnclp00a2aijn.apps.googleusercontent.com"
+DRIVE_GOOGLE_ANDROID_CLIENT_ID = "465315846016-d0vlrcmfnfvbdj7lvoaki8u3der78bqk.apps.googleusercontent.com"
+
+[assets]
+directory = "../../dist"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/admin/drive-feedback"]
+
+[[durable_objects.bindings]]
+name = "GOOGLE_DRIVE_AUTH_STORE"
+class_name = "GoogleDriveAuthDO"
+
+[[durable_objects.bindings]]
+name = "GOOGLE_DRIVE_FAVORITES_STORE"
+class_name = "GoogleFavoritesDO"
+
+[[migrations]]
+tag = "qa-v1-google-only"
+new_sqlite_classes = ["GoogleDriveAuthDO", "GoogleFavoritesDO"]
+
+[[ratelimits]]
+name = "GOOGLE_AUTH_RATE"
+namespace_id = "2026122204"
+simple = { limit = 12, period = 60 }
