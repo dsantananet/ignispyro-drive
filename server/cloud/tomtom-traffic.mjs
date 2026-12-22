@@ -28,7 +28,7 @@ export function createTrafficHandler({fetcher=fetch}={}) {
       // Must reserve from an atomic monthly counter before making the outbound API call.
       if(!await env.trafficBudget(kind)) return unavailable(429);
       const upstream=await requestProvider('https://api.tomtom.com/maps/orbis/traffic/'+kind+'/vector/tile/'+z+'/'+x+'/'+y,{
-        headers:{Accept:mime,'TomTom-Api-Version':'2','TomTom-Api-Key':env.TOMTOM_TRAFFIC_API_KEY,Attributes:kind==='flow'?'tags(relative_speed,road_closure,road_category)':'tags(icon_category,magnitude_of_delay,delay_in_seconds),timeValidity(present)'},
+        headers:{Accept:mime,'TomTom-Api-Version':'2','TomTom-Api-Key':env.TOMTOM_TRAFFIC_API_KEY,Attributes:kind==='flow'?'tags(relative_speed,road_closure,road_category)':'tags(id,icon_category,description,magnitude_of_delay,delay_in_seconds,start_time,end_time,last_report_time),timeValidity(present)'},
         redirect:'error',signal:AbortSignal.timeout(6000),
       });
       if(upstream.status===429) return unavailable(429);

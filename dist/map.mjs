@@ -1,3 +1,4 @@
+import {attachCommunityIcon,installIncidentIcons,tomtomDetails,tomtomPopup} from './incident-icons.mjs';
 import {thermalMarker} from './fire-satellite.mjs';
 import {officialMarker} from './fire-official.mjs';
 import {trafficStyle,incidentStyle} from './traffic-map.mjs';
@@ -51,7 +52,11 @@ function communityHooks(el,map,makeMarker,pointFromClick,focus){
    for(const report of reports){
     const title=report.title+' · Por confirmar';
     const node=reportMarker(title,false,report.icon);
-    markers.push(makeMarker([report.lon,report.lat],node,reportPopup(title,report.validUntil),false));
+    attachCommunityIcon(node,report.type);
+    const popup=reportPopup(title,report.validUntil);
+    if(Number.isFinite(report.created)){const t=document.createElement('div');t.textContent='Publicado: '+new Date(report.created).toISOString().slice(0,16).replace('T',' ')+' UTC';popup.append(t);}
+    const source=document.createElement('div');source.textContent='Fonte: Comunidade IGNISPYRO · relato por confirmar';popup.append(source);
+    markers.push(makeMarker([report.lon,report.lat],node,popup,false));
    }
   },
   setThermal(detections){
@@ -134,10 +139,37 @@ async function makeVectorMap(){
   {id:'drive-incidents',control:document.getElementById('show-live-incidents'),output:incidentStatus,definition:incidentStyle(location.origin),label:'Incidentes'}
  ];
  const failures=new Set();
+ const incidentList=document.getElementById('visible-incident-list');
+ let detailsPopup=null,detailsKey='';
+ function openIncident(detail,point=detail.point,move=false){
+  if(el.classList.contains('community-picking'))return;
+  detailsPopup?.remove();
+  if(move)map.easeTo({center:point,duration:0});
+  detailsPopup=new L.Popup({offset:18}).setLngLat(point).setDOMContent(tomtomPopup(detail)).addTo(map);
+ }
+ function visibleIncidents(){
+  const enabled=overlayList[1].control.checked&&map.getLayer('drive-incident-points');
+  const current=enabled?map.queryRenderedFeatures({layers:['drive-incident-points']}):[];
+  const byId=new Map();
+  for(const candidate of current){
+   const entry=tomtomDetails(candidate);if(!entry)continue;
+   const key=entry.id||entry.category+':'+entry.point.map(n=>n.toFixed(5)).join(',');
+   if(!byId.has(key)&&byId.size<10)byId.set(key,entry);
+  }
+  const key=JSON.stringify([...byId.values()]);if(key===detailsKey)return;detailsKey=key;
+  incidentList.replaceChildren(...[...byId.values()].map(item=>{
+   const li=document.createElement('li'),button=document.createElement('button');button.type='button';button.className='secondary';
+   button.textContent=item.title;button.addEventListener('click',()=>openIncident(item,item.point,true));li.append(button);return li;
+  }));
+ }
+ map.on('click','drive-incident-points',e=>{const d=tomtomDetails(e.features?.[0]);if(d)openIncident(d);});
+ map.on('mouseenter','drive-incident-points',()=>{if(!el.classList.contains('community-picking'))map.getCanvas().style.cursor='pointer';});
+ map.on('mouseleave','drive-incident-points',()=>{map.getCanvas().style.cursor='';});
  function write(x,kind,text){
   if(x.output.dataset.state!==kind){x.output.dataset.state=kind;x.output.textContent=text;}
  }
  function state(){
+  visibleIncidents();
   for(const x of overlayList){
    if(x.id==='drive-incidents')x.output.hidden=!x.control.checked;
    if(!x.control.checked){write(x,'off',x.label+' desligado');continue;}
@@ -155,9 +187,10 @@ async function makeVectorMap(){
    if(!x.control.checked){
     for(const l of x.definition.layers)if(map.getLayer(l.id))map.removeLayer(l.id);
     if(map.getSource(x.id))map.removeSource(x.id);
-    failures.delete(x.id);continue;
+    failures.delete(x.id);if(x.id==='drive-incidents')detailsPopup?.remove();continue;
    }
    if(map.getSource(x.id))continue;
+   if(x.id==='drive-incidents')installIncidentIcons(map);
    map.addSource(x.id,x.definition.source);
    for(const layer of x.definition.layers)map.addLayer(layer,map.getLayer('drive-route-casing')?'drive-route-casing':undefined);
   }

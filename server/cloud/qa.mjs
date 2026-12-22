@@ -44,7 +44,7 @@ const mocks={
   assert.equal(options.headers['TomTom-Api-Version'],'2');
   const kind=u.pathname.split('/')[4];
   assert.ok(['flow','incidents'].includes(kind));
-  assert.equal(options.headers.Attributes,kind==='flow'?'tags(relative_speed,road_closure,road_category)':'tags(icon_category,magnitude_of_delay,delay_in_seconds),timeValidity(present)');
+  assert.equal(options.headers.Attributes,kind==='flow'?'tags(relative_speed,road_closure,road_category)':'tags(id,icon_category,description,magnitude_of_delay,delay_in_seconds,start_time,end_time,last_report_time),timeValidity(present)');
   return new Response(new Uint8Array([0x1a,0x00]),{headers:{'content-type':mime,'cache-control':cacheControl}});
  },
  cache:()=>({match:async r=>storage.get(r.url)?.clone(),put:async(r,reply)=>{storage.set(r.url,reply)}})

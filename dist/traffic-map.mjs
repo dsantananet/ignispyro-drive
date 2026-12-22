@@ -1,3 +1,4 @@
+import {tomtomKinds} from './incident-icons.mjs';
 export const trafficAttribution='<a href="https://www.tomtom.com/legal/" target="_blank" rel="noopener">© TomTom</a>';
 const closure=['==',['get','road_closure'],true];
 const speed=['number',['get','relative_speed'],-1];
@@ -16,5 +17,7 @@ export function incidentStyle(origin){
  const source={type:'vector',tiles:[new URL('/api/traffic/incidents/',origin).href+'{z}/{x}/{y}.pbf'],
   attribution:trafficAttribution,minzoom:7,maxzoom:17};
  return {source,layers:[{id:'drive-incident-points',source:'drive-incidents','source-layer':'Traffic incident points',
-  type:'circle',minzoom:7,paint:{'circle-color':'#a44b12','circle-radius':4,'circle-stroke-width':1.5,'circle-stroke-color':'white'}}]};
+  type:'symbol',minzoom:7,layout:{
+   'icon-image':['match',['get','icon_category_0'],...Object.keys(tomtomKinds).filter(k=>k!=='unknown').flatMap(k=>[k,'drive-incident-'+k]),'drive-incident-unknown'],
+   'icon-allow-overlap':true,'icon-ignore-placement':true,'icon-size':0.9}}]};
 }

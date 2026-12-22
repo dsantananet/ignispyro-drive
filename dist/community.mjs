@@ -28,7 +28,7 @@ export function validReports(data,now=Date.now(),bbox=null){
   const point=reportPoint([raw.lon,raw.lat]), created=Date.parse(raw.createdAt), expires=Date.parse(raw.expiresAt);
   if(!point||!Number.isFinite(created)||created>now+5*60*1000||!Number.isFinite(expires)||expires<=now||expires<=created||expires-created>TTL+2000)continue;
   if(bbox&&(raw.lon<bbox[0]||raw.lon>bbox[2]||raw.lat<bbox[1]||raw.lat>bbox[3]))continue;
-  result.push({id:raw.id,type:raw.type,lon:point[0],lat:point[1],expiresAt:expires,title:TYPES[raw.type][0],icon:TYPES[raw.type][1],validUntil:'Válido até '+clock.format(expires)});
+  result.push({id:raw.id,type:raw.type,lon:point[0],lat:point[1],expiresAt:expires,title:TYPES[raw.type][0],icon:TYPES[raw.type][1],created,validUntil:'Válido até '+clock.format(expires)});
  }
  return [...new Map(result.map(r=>[r.id,r])).values()];
 }
