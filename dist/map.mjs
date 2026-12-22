@@ -71,6 +71,39 @@ function communityHooks(el,map,makeMarker,pointFromClick,focus){
  return api;
 }
 
+const VEHICLE_MARKS={
+ car:'M3 11l2-5h14l2 5v8h-3v-2H6v2H3zm3-1h12l-1-2H7zm0 3v2h3v-2zm9 0v2h3v-2z',
+ motorcycle:'M6 20a4 4 0 1 1 3.9-5H11l1.5-3L11 9H8V7h5l3 5a4 4 0 1 1-1.6 1.4L14 12l-2 5h-2.1A4 4 0 0 1 6 20zm0-6a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm12 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
+ van:'M3 6h12l5 4 2 5v3h-2a3 3 0 0 1-6 0H9a3 3 0 0 1-6 0H2V7zm12 3v4h5l-1.4-2.2zm2 7a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm-11 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2z',
+ truck:'M1 5h14v8h2V8h3l3 4v6h-3a3 3 0 0 1-6 0H8a3 3 0 0 1-6 0H1zm18 5v3h2l-1-3zm-2 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm-12 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2z'
+};
+function vehicleIcon(){
+ const el=document.createElement('span'),body=document.createElement('span'),arrow=document.createElement('span');
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+ el.className='drive-live-vehicle';el.setAttribute('aria-hidden','true');
+ body.className='drive-live-body';arrow.className='drive-live-heading';arrow.hidden=true;
+ svg.setAttribute('viewBox','0 0 24 24');svg.append(path);body.append(svg);el.append(arrow,body);
+ return {el,paint(vehicle,course,bearing){
+  el.dataset.vehicle=vehicle;el.dataset.course=course===null?'':String(Math.round(course));
+  path.setAttribute('d',VEHICLE_MARKS[vehicle]||VEHICLE_MARKS.car);
+  arrow.hidden=course===null;
+  if(course!==null)arrow.style.transform='rotate('+(course-bearing)+'deg)';
+ }};
+}
+function freeGPSHooks(map,{position,focus,bearing=()=>0}){
+ let marker=null,icon=null,fix=null;
+ function paint(){if(fix&&icon)icon.paint(fix.vehicle,fix.course,bearing());}
+ const manual=cb=>{map.on('dragstart',cb);return ()=>map.off('dragstart',cb);};
+ if(typeof map.getBearing==='function')map.on('rotate',paint);
+ return {show(next){
+  fix=next;
+  if(!next){marker?.remove();marker=null;icon=null;return;}
+  if(!marker){icon=vehicleIcon();marker=position(next.point,icon.el);}
+  else marker.move(next.point);
+  paint();
+ },focus,manual};
+}
+
 async function makeVectorMap(){
  const L=globalThis.maplibregl, el=document.getElementById('drive-map'), status=document.getElementById('map-status');
  if(!L){status.textContent='Mapa indisponível neste navegador; o planeador continua disponível.';return null;}
@@ -183,7 +216,12 @@ async function makeVectorMap(){
   }
   return marker.addTo(map);
  },e=>[e.lngLat.lng,e.lngLat.lat],point=>map.easeTo({center:point,zoom:Math.max(12,map.getZoom()),duration:0}));
- return {markers,setRoute,setNavPosition,community};
+ const freeGPS=freeGPSHooks(map,{
+  position(point,element){const marker=new L.Marker({element}).setLngLat(point).addTo(map);return {move:p=>marker.setLngLat(p),remove:()=>marker.remove()};},
+  focus(point){map.easeTo({center:point,zoom:Math.max(14.5,map.getZoom()),duration:0});},
+  bearing:()=>map.getBearing()
+ });
+ return {markers,setRoute,setNavPosition,community,freeGPS};
 }
 
 export async function makeMap(){
@@ -259,5 +297,12 @@ async function makeFallback(){
   if(popup)marker.bindPopup(popup);
   return marker.addTo(map);
  },e=>[e.latlng.lng,e.latlng.lat],([lon,lat])=>map.setView([lat,lon],Math.max(12,map.getZoom()),{animate:false}));
- return {markers,setRoute,setNavPosition,community};
+ const freeGPS=freeGPSHooks(map,{
+  position([lon,lat],element){
+   const marker=L.marker([lat,lon],{icon:L.divIcon({className:'drive-live-leaflet',html:element,iconSize:[38,38],iconAnchor:[19,19]}),interactive:false,keyboard:false}).addTo(map);
+   return {move:([x,y])=>marker.setLatLng([y,x]),remove:()=>marker.remove()};
+  },
+  focus([lon,lat]){map.setView([lat,lon],Math.max(14,map.getZoom()),{animate:false});}
+ });
+ return {markers,setRoute,setNavPosition,community,freeGPS};
 }
