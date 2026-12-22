@@ -29,6 +29,12 @@ final class FavoriteBook {
             !(lon>=-10&&lon<=4&&lat>=35.8&&lat<=44))return false;
         slots[slot]=new Place(slot,n,lon,lat);return true;
     }
+    boolean copyIntoFreeSlot(Place source,int slot){
+        if(source==null||!goodSlot(slot)||get(slot)!=null)return false;
+        for(Place existing:places())if(existing.name.equals(source.name)&&
+            Double.compare(existing.lon,source.lon)==0&&Double.compare(existing.lat,source.lat)==0)return false;
+        return put(slot,source.name,source.lon,source.lat);
+    }
     void remove(int slot){if(goodSlot(slot))slots[slot]=null;}
     List<Place> places(){
         List<Place> entries=new ArrayList<>();

@@ -328,6 +328,15 @@ public final class DriveActivity extends Activity {
                 @Override public boolean canUseAccountUi(){return foreground&&!miniMap&&!tracking&&!selecting&&!selectReportPin&&favoritePin<0;}
                 @Override public void message(String text){voiceToast(text);}
                 @Override public FavoriteBook copyLocalForExplicitImport(){return FavoriteBook.decode(favorites.encode());}
+                @Override public boolean saveDeviceCopy(FavoriteBook.Place source,int slot){
+                    FavoriteBook candidate=FavoriteBook.decode(favorites.encode());
+                    if(!candidate.copyIntoFreeSlot(source,slot))return false;
+                    favorites=candidate;
+                    autoEta=false;
+                    getPreferences(MODE_PRIVATE).edit().putBoolean("favorite-auto-eta",false).apply();
+                    saveFavorite(slot);
+                    return true;
+                }
                 @Override public void accountSession(long epoch,long expiry){showAccountSession(epoch,expiry);}
                 @Override public void accountPins(long epoch,FavoriteBook book){
                     if(accountMap.put(epoch,book,nowAccount())&&map!=null)map.getStyle(DriveActivity.this::drawAccountMarkers);

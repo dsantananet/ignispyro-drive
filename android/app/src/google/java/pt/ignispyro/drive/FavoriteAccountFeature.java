@@ -145,6 +145,8 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
                     }else if(delete){
                         showDelete(stamp,result);
                     }else{
+                        if(account.approvedSession(stamp,true)==null)return;
+                        host.accountPins(stamp,result.book());
                         showCloud(result);
                     }
                 });
@@ -182,17 +184,52 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
             String[] names=new String[places.size()];
             for(int i=0;i<names.length;i++){var p=places.get(i);names[i]=category(p.slot)+" · "+p.name;}
             dialog.setItems(names,(d,i)->{
-                if(!usable()||account.approvedSession(epoch,true)==null)return;
+                if(!currentCloud(shownEpoch))return;
                 FavoriteBook.Place p=places.get(i);
-                new AlertDialog.Builder(activity).setTitle(p.name)
+                AlertDialog.Builder details=new AlertDialog.Builder(activity).setTitle(p.name)
                     .setMessage((BuildConfig.DRIVE_GOOGLE_QA?tr("Favorito privado no ambiente de testes. Não é usado para navegar.",
                         "Private favourite in the test environment. Not used for navigation."):tr("Favorito privado da conta.","Private account favourite.")))
-                    .setNegativeButton(tr("Fechar","Close"),null).show();
+                    .setNegativeButton(tr("Fechar","Close"),null);
+                if(!BuildConfig.DRIVE_GOOGLE_QA)details.setPositiveButton(
+                    tr("Guardar neste dispositivo","Save on this device"),(a,w)->chooseDeviceSlot(shownEpoch,p));
+                details.show();
             });
         }
         dialog.setNeutralButton(tr("Mostrar no mapa","Show on map"),(d,w)->{
             if(usable()&&account.approvedSession(shownEpoch,true)!=null)host.accountPins(shownEpoch,snapshot.book());
         }).setNegativeButton(tr("Fechar","Close"),null).show();
+    }
+    private boolean currentCloud(long stamp){
+        return usable()&&!busy&&stamp!=0&&epoch==stamp&&account.approvedSession(stamp,true)!=null;
+    }
+    private void chooseDeviceSlot(long stamp,FavoriteBook.Place source){
+        if(BuildConfig.DRIVE_GOOGLE_QA||!currentCloud(stamp))return;
+        FavoriteBook local=host.copyLocalForExplicitImport();
+        ArrayList<Integer> free=new ArrayList<>();
+        if(local.get(source.slot)==null)free.add(source.slot);
+        for(int i=0;i<FavoriteBook.CAPACITY;i++)if(i!=source.slot&&local.get(i)==null)free.add(i);
+        if(free.isEmpty()){
+            note("Não há lugares livres no dispositivo. Nenhum favorito foi substituído.",
+                "There are no free slots on this device. No favourite was replaced.");return;
+        }
+        String[] labels=new String[free.size()];
+        for(int i=0;i<free.size();i++)labels[i]=category(free.get(i));
+        new AlertDialog.Builder(activity).setTitle(tr("Escolher lugar neste dispositivo","Choose a slot on this device"))
+            .setItems(labels,(d,i)->confirmDeviceCopy(stamp,source,free.get(i)))
+            .setNegativeButton(tr("Cancelar","Cancel"),null).show();
+    }
+    private void confirmDeviceCopy(long stamp,FavoriteBook.Place source,int slot){
+        if(!currentCloud(stamp))return;
+        new AlertDialog.Builder(activity).setTitle(tr("Guardar neste dispositivo","Save on this device"))
+            .setMessage(tr("Esta cópia só fica neste dispositivo e funciona offline. Fica visível a quem usar a app neste aparelho, mesmo depois de terminares sessão. Não substitui outros favoritos nem altera a conta. A atualização automática dos tempos fica desligada.",
+                "This copy stays on this device and works offline. Anyone who uses the app here can see it after you sign out. It does not replace favourites or change the account. Automatic journey-time updates will be switched off."))
+            .setPositiveButton(tr("Guardar cópia","Save copy"),(d,w)->{
+                if(!currentCloud(stamp))return;
+                if(host.saveDeviceCopy(source,slot))note("Favorito guardado neste dispositivo e disponível no mapa offline.",
+                    "Favourite saved on this device and available on the map offline.");
+                else note("Já existe uma cópia ou o lugar foi ocupado. Não se alterou nenhum favorito.",
+                    "A copy already exists or this slot is occupied. No favourites were changed.");
+            }).setNegativeButton(tr("Cancelar","Cancel"),null).show();
     }
     private void reviewNext(){
         if(!usable()||merge==null||reviewed==null)return;
