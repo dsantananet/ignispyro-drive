@@ -73,7 +73,8 @@ public final class DriveActivity extends Activity {
     private static final int GPS_PERMISSION=482;
     private boolean foreground, tracking, findingOrigin;
     private boolean freeTracking, freeCentered;
-    private Button freeButton,recenterButton,vehicleButton;
+    private Button freeButton,recenterButton,vehicleButton,communityLiveButton;
+    private boolean freeCommunity;
     private int vehicle;
     private double freeHeading=Double.NaN;
     private final FreeGps freeGps=new FreeGps();
@@ -205,6 +206,8 @@ public final class DriveActivity extends Activity {
         root.addView(trafficControls);
         LinearLayout communityControls=new LinearLayout(this);
         button(communityControls,"Reportar",this::chooseReport);
+        communityLiveButton=button(communityControls,"Relatos ao vivo",this::toggleFreeCommunity);
+        communityLiveButton.setVisibility(android.view.View.GONE);
         communityStatus=new TextView(this);communityStatus.setTextSize(12);
         communityStatus.setText("Relatos comunitários por confirmar");
         communityControls.addView(communityStatus,new LinearLayout.LayoutParams(0,-2,3f));
@@ -488,7 +491,7 @@ public final class DriveActivity extends Activity {
     }
     private void refreshReports(){
         if(map==null||!foreground)return;
-        if(tracking||reading||posting||!RouteService.isValidBase(BuildConfig.ROUTING_BASE)){
+        if((tracking&&!(freeTracking&&freeCommunity))||reading||posting||!RouteService.isValidBase(BuildConfig.ROUTING_BASE)){
             map.getStyle(this::drawCommunity);return;
         }
         map.getStyle(this::drawCommunity);
@@ -501,13 +504,14 @@ public final class DriveActivity extends Activity {
         LatLng bottom=map.getProjection().fromScreenLocation(new PointF(mapView.getWidth(),mapView.getHeight()));
         double dx=Math.min(1.0,Math.max(0.02,Math.abs(top.getLongitude()-bottom.getLongitude())/2));
         double dy=Math.min(1.0,Math.max(0.02,Math.abs(top.getLatitude()-bottom.getLatitude())/2));
-        double w=Math.max(-32,center.getLongitude()-dx), e=Math.min(5,center.getLongitude()+dx);
-        double south=Math.max(27,center.getLatitude()-dy), north=Math.min(45,center.getLatitude()+dy);
+        final double[] bbox=freeTracking?FreeGps.communityArea(center.getLongitude(),center.getLatitude()):new double[]{
+            Math.max(-32,center.getLongitude()-dx),Math.max(27,center.getLatitude()-dy),
+            Math.min(5,center.getLongitude()+dx),Math.min(45,center.getLatitude()+dy)};
         reading=true;
         communityIo.submit(()->{
             try{
-                java.util.List<CommunityService.Report> result=CommunityService.fetch(BuildConfig.ROUTING_BASE,w,south,e,north,System.currentTimeMillis());
-                runOnUiThread(()->{if(isDestroyed())return;reading=false;if(!foreground||tracking)return;
+                java.util.List<CommunityService.Report> result=CommunityService.fetch(BuildConfig.ROUTING_BASE,bbox[0],bbox[1],bbox[2],bbox[3],System.currentTimeMillis());
+                runOnUiThread(()->{if(isDestroyed())return;reading=false;if(!foreground||(tracking&&!(freeTracking&&freeCommunity)))return;
                     reports=result;
                     map.getStyle(this::drawCommunity);
                     if(!posting&&!selectReportPin)setCommunityMessage(result.isEmpty()?"Sem relatos nesta vista":
@@ -804,6 +808,9 @@ public final class DriveActivity extends Activity {
         boolean wasFree=freeTracking;
         freeTracking=false;freeCentered=false;freeHeading=Double.NaN;freeGps.reset();
         if(wasFree&&routeControls!=null)routeControls.setVisibility(android.view.View.VISIBLE);
+        freeCommunity=false;
+        if(communityLiveButton!=null){communityLiveButton.setText("Relatos ao vivo");communityLiveButton.setVisibility(android.view.View.GONE);}
+        if(wasFree&&foreground){gpsUi.removeCallbacks(reportsTick);gpsUi.post(reportsTick);}
         if(wasFree&&map!=null)map.getStyle(this::drawRoute);
         if(freeButton!=null)freeButton.setText("Condução livre");
         if(recenterButton!=null)recenterButton.setEnabled(false);
@@ -851,6 +858,21 @@ public final class DriveActivity extends Activity {
         selectReportPin=false;stopReportGps();
         requestGps(GPS_FREE);
     }
+    private void toggleFreeCommunity(){
+        if(!freeTracking)return;
+        if(freeCommunity){
+            freeCommunity=false;communityLiveButton.setText("Relatos ao vivo");
+            setCommunityMessage("Atualização de relatos parada; os existentes expiram.");
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Relatos ao vivo na zona")
+            .setMessage("Com o veículo parado, podes ativar relatos comunitários na condução livre. A pesquisa envia apenas uma área aproximada do mapa; não envia coordenadas GPS exatas ou um trajeto. Os relatos são por confirmar.")
+            .setNegativeButton("Cancelar",null).setPositiveButton("Ativar nesta sessão",(dialog,w)->{
+                if(!freeTracking||!foreground)return;
+                freeCommunity=true;communityLiveButton.setText("Pausar relatos");
+                gpsUi.removeCallbacks(reportsTick);gpsUi.post(reportsTick);
+            }).show();
+    }
     private void startFree(){
         if(!foreground||map==null)return;
         gps=(LocationManager)getSystemService(LOCATION_SERVICE);
@@ -861,6 +883,8 @@ public final class DriveActivity extends Activity {
             freeTracking=true;freeCentered=true;tracking=true;freeGps.reset();
             freeButton.setText("Parar GPS");
             routeControls.setVisibility(android.view.View.GONE);
+            communityLiveButton.setVisibility(android.view.View.VISIBLE);
+            setCommunityMessage("Relatos ao vivo opcionais durante GPS.");
             map.getStyle(this::drawRoute);
             routingStatus.setText("Condução livre: a aguardar posição GPS precisa.");
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

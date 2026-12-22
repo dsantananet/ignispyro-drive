@@ -16,6 +16,9 @@ final class FreeGpsCheck {
         requires(FreeGps.heading(12,180,4)==180,"moving heading");
         gps.reset();
         requires(gps.accept(-8,40,8,1100,1100),"new session");
-        System.out.println("FreeGps: 12 freshness, accuracy and bearing checks passed.");
+        requires(java.util.Arrays.equals(FreeGps.communityArea(-8.1,40.1),FreeGps.communityArea(-8.4,40.2)),"location privacy grid");
+        double[] limit=FreeGps.communityArea(-32,27);
+        requires(limit[0]==-32&&limit[1]==27&&limit[2]>-32&&limit[3]>27,"community bounds");
+        System.out.println("FreeGps: 14 freshness, accuracy, bearing and privacy checks passed.");
     }
 }
