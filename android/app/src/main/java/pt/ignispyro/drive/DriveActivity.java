@@ -403,13 +403,17 @@ public final class DriveActivity extends Activity {
         communityLiveButton=button(communityControls,"Relatos ao vivo",this::toggleFreeCommunity);
         communityLiveButton.setVisibility(android.view.View.GONE);
         communityStatus=new TextView(this);communityStatus.setTextSize(12);
-        communityStatus.setText("Relatos por confirmar: A acidente · E fila · L lento · V berma · O obstáculo · C corte.");
+        communityStatus.setText("Relatos por confirmar: toca num ícone para ver detalhes.");
         communityControls.addView(communityStatus,new LinearLayout.LayoutParams(0,-2,3f));
         mapPanel.addView(communityControls);
         TextView communityLegend=new TextView(this);
         communityLegend.setPadding(dp(6),0,dp(6),dp(5));communityLegend.setTextSize(12);
-        communityLegend.setText("Relatos por confirmar: A acidente · E fila · L lento · V berma · O obstáculo · C corte.");
+        communityLegend.setText("Relatos por confirmar: toca num ícone para ver detalhes.");
         mapPanel.addView(communityLegend);
+        LinearLayout incidentControls=new LinearLayout(this);
+        Button incidentList=button(incidentControls,incidentEnglish()?"Incidents on the map":"Incidentes no mapa",this::listRoadIncidents);
+        incidentList.setMinHeight(dp(48));
+        mapPanel.addView(incidentControls);
         section("Navegação",false);
         LinearLayout vehicleControls=new LinearLayout(this);
         vehicleButton=button(vehicleControls,"Veículo: "+VEHICLES[vehicle],this::chooseVehicle);
@@ -600,11 +604,13 @@ public final class DriveActivity extends Activity {
                 LineLayer incidents=new LineLayer(INCIDENT_ID+"-lines",INCIDENT_ID)
                     .withSourceLayer("Traffic incident flow")
                     .withProperties(lineColor("#943DB6"),lineWidth(2f),lineDasharray(new Float[]{2f,2f}));
-                CircleLayer points=new CircleLayer(INCIDENT_ID+"-points",INCIDENT_ID)
-                    .withSourceLayer("Traffic incident points").withProperties(circleColor("#943DB6"),
-                        circleRadius(5.5f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(1.5f));
-                if(anchor==null){ style.addLayer(incidents); style.addLayer(points); }
-                else{ style.addLayerBelow(incidents,anchor); style.addLayerBelow(points,anchor); }
+                IncidentIcons.add(style,false);
+                SymbolLayer points=new SymbolLayer(INCIDENT_ID+"-points",INCIDENT_ID)
+                    .withSourceLayer("Traffic incident points").withProperties(
+                        iconImage(Expression.raw(IncidentCatalog.iconExpression(false))),iconAllowOverlap(true),iconIgnorePlacement(true));
+                if(anchor==null)style.addLayer(incidents);else style.addLayerBelow(incidents,anchor);
+                if(style.getLayer("ignispyro-gps")!=null) style.addLayerBelow(points,"ignispyro-gps");
+                else style.addLayer(points);
             } else if(!showTraffic) {
                 if(style.getLayer(TRAFFIC_ID)!=null)style.removeLayer(TRAFFIC_ID);
                 if(style.getSource(TRAFFIC_ID)!=null)style.removeSource(TRAFFIC_ID);
@@ -639,7 +645,7 @@ public final class DriveActivity extends Activity {
             boolean incidents=!map.queryRenderedFeatures(new RectF(0,0,mapView.getWidth(),mapView.getHeight()),
                 INCIDENT_ID+"-lines",INCIDENT_ID+"-points").isEmpty();
             trafficStatus.setText((usable?"TomTom: troços com dados":"Fluxo sem dados nesta vista")+
-                (incidents?" • Incidentes assinalados a roxo":" • Incidentes sem dados ou indisponíveis"));
+                (incidents?" • Toca num ícone TomTom para ver o incidente":" • Incidentes sem dados ou indisponíveis"));
         } catch(RuntimeException ignored){
             trafficStatus.setText("Trânsito indisponível");
         }
@@ -879,7 +885,7 @@ public final class DriveActivity extends Activity {
         ArrayList<Feature> data=new ArrayList<>();
         for(CommunityService.Report r:reports)if(r.expires>now){
             Feature f=Feature.fromGeometry(Point.fromLngLat(r.lon,r.lat));
-            f.addStringProperty("type",r.type);f.addStringProperty("label",reportName(r.type)+" · por confirmar");
+            f.addStringProperty("type",r.type);f.addStringProperty("id",r.id);f.addNumberProperty("created",r.created);
             f.addNumberProperty("expires",r.expires);
             data.add(f);
         }
@@ -887,11 +893,9 @@ public final class DriveActivity extends Activity {
         GeoJsonSource source=style.getSourceAs(COMMUNITY);
         if(source==null){
             style.addSource(new GeoJsonSource(COMMUNITY,collection));
-            style.addLayer(new CircleLayer(COMMUNITY,COMMUNITY).withProperties(circleColor(Expression.raw("[\"match\",[\"get\",\"type\"],\"slow\",\"#95520B\",\"shoulder_vehicle\",\"#365299\",\"#1B6180\"]")),
-                circleRadius(10f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(2f)));
-            style.addLayer(new SymbolLayer(COMMUNITY+"-label",COMMUNITY).withProperties(
-                textField(Expression.raw("[\"match\",[\"get\",\"type\"],\"accident\",\"A\",\"jam\",\"E\",\"slow\",\"L\",\"shoulder_vehicle\",\"V\",\"hazard\",\"O\",\"closure\",\"C\",\"?\"]")),
-                textColor("#FFFFFF"),textSize(9f),textAllowOverlap(true),textIgnorePlacement(true)));
+            IncidentIcons.add(style,true);
+            style.addLayer(new SymbolLayer(COMMUNITY,COMMUNITY).withProperties(
+                iconImage(Expression.raw(IncidentCatalog.iconExpression(true))),iconAllowOverlap(true),iconIgnorePlacement(true)));
         }else source.setGeoJson(collection);
     }
     private void toggleOfficial(){
@@ -1028,19 +1032,98 @@ public final class DriveActivity extends Activity {
         }
         return false;
     }
-    private boolean showCommunityDetails(LatLng selected){
+    private boolean incidentEnglish(){return "en".equals(Locale.getDefault().getLanguage());}
+    private String incidentText(Feature feature,String key,int limit){
+        if(feature.properties()==null)return "";
+        com.google.gson.JsonElement value=feature.properties().get(key);
+        return value!=null&&value.isJsonPrimitive()&&value.getAsJsonPrimitive().isString()
+            ?IncidentCatalog.cleanText(value.getAsString(),limit):"";
+    }
+    private String incidentClock(long millis,boolean english){
+        return new java.text.SimpleDateFormat("dd/MM HH:mm z",english?Locale.UK:Locale.forLanguageTag("pt-PT"))
+            .format(new java.util.Date(millis));
+    }
+    private String incidentTime(Feature f,String key,boolean english){
+        String v=incidentText(f,key,40);
+        Long parsed=IncidentCatalog.timestamp(v);
+        return parsed==null?"":incidentClock(parsed,english);
+    }
+    private Number incidentNumber(Feature feature,String key){
+        if(feature.properties()==null)return null;
+        com.google.gson.JsonElement value=feature.properties().get(key);
+        return value!=null&&value.isJsonPrimitive()&&value.getAsJsonPrimitive().isNumber()?value.getAsNumber():null;
+    }
+    private void incidentWhen(StringBuilder details, String label, String value){
+        if(!value.isEmpty())details.append('\n').append(label).append(value);
+    }
+    private boolean showRoadDetails(LatLng selected){
         if(map==null)return false;
         PointF p=map.getProjection().toScreenLocation(selected);
-        for(Feature f:map.queryRenderedFeatures(new RectF(p.x-dp(12),p.y-dp(12),p.x+dp(12),p.y+dp(12)),COMMUNITY)){
-            Number expiry=f.getNumberProperty("expires");
-            if(expiry==null||expiry.longValue()<=System.currentTimeMillis())continue;
-            long minutes=Math.max(1,(expiry.longValue()-System.currentTimeMillis()+59999)/60000);
-            new AlertDialog.Builder(this).setTitle(f.getStringProperty("label"))
-                .setMessage("Enviado pela comunidade, não confirmado. Expira em cerca de "+minutes+" min. Não altera a rota.")
-                .setPositiveButton("Fechar",null).show();
-            return true;
+        RectF hit=new RectF(p.x-dp(13),p.y-dp(13),p.x+dp(13),p.y+dp(13));
+        return showRoadDetails(hit,false);
+    }
+    private void listRoadIncidents(){
+        dismissMapPanel();
+        if(map==null||mapView.getWidth()<=0||mapView.getHeight()<=0||
+            !showRoadDetails(new RectF(0,0,mapView.getWidth(),mapView.getHeight()),true)){
+            boolean en=incidentEnglish();
+            new AlertDialog.Builder(this).setTitle(en?"Incidents on the map":"Incidentes no mapa")
+                .setMessage(en?"No incidents visible in this view. This does not mean there are none.":"Não há incidentes visíveis nesta vista. Isso não significa que não existam.")
+                .setPositiveButton(en?"Close":"Fechar",null).show();
         }
-        return false;
+    }
+    private boolean showRoadDetails(RectF hit,boolean wholeMap){
+        boolean en=incidentEnglish();
+        int max=wholeMap?20:8;
+        java.util.LinkedHashMap<String,String[]> details=new java.util.LinkedHashMap<>();
+        long now=System.currentTimeMillis();
+        for(Feature f:map.queryRenderedFeatures(hit,COMMUNITY)){
+            Number expiry=f.getNumberProperty("expires"),created=f.getNumberProperty("created");
+            if(expiry==null||expiry.longValue()<=now)continue;
+            String title=IncidentCatalog.label(incidentText(f,"type",32),true,en);
+            String source=en?"IGNISPYRO community":"Comunidade IGNISPYRO";
+            StringBuilder body=new StringBuilder(en?"Source: ":"Fonte: ").append(source)
+                .append(en?"\nUnconfirmed report. Does not change the route.":"\nRelato por confirmar. Não altera a rota.");
+            if(created!=null)incidentWhen(body,en?"Reported: ":"Enviado: ",incidentClock(created.longValue(),en));
+            incidentWhen(body,en?"Expires: ":"Expira: ",incidentClock(expiry.longValue(),en));
+            String key="community:"+incidentText(f,"id",120)+":"+title;
+            if(!details.containsKey(key))details.put(key,new String[]{title,source,body.toString()});
+            if(details.size()>=(wholeMap?8:4))break;
+        }
+        for(String layer:new String[]{INCIDENT_ID+"-points",INCIDENT_ID+"-lines"}){
+            if(details.size()>=max)break;
+            int count=0;
+            for(Feature f:map.queryRenderedFeatures(hit,layer)){
+                String kind=incidentText(f,"icon_category_0",32);
+                String title=IncidentCatalog.label(kind,false,en);
+                String description=incidentText(f,"description_0",360);
+                if(description.isEmpty())description=en?"No description supplied by TomTom.":"A TomTom não forneceu uma descrição.";
+                StringBuilder body=new StringBuilder(en?"Source: TomTom Traffic\n\n":"Fonte: TomTom Traffic\n\n").append(description);
+                String when=incidentTime(f,"last_report_time",en);
+                if(!when.isEmpty())incidentWhen(body,en?"Last reported: ":"Último relato: ",when);
+                incidentWhen(body,en?"Started: ":"Início: ",incidentTime(f,"start_time",en));
+                incidentWhen(body,en?"Estimated end: ":"Fim previsto: ",incidentTime(f,"end_time",en));
+                Number delay=incidentNumber(f,"delay_in_seconds");
+                if(delay!=null)incidentWhen(body,en?"Estimated delay: ":"Atraso estimado: ",IncidentCatalog.minutes(delay.intValue(),en));
+                String id=incidentText(f,"id",120);
+                String key="tomtom:"+(id.isEmpty()?kind+":"+description:id);
+                if(!details.containsKey(key))details.put(key,new String[]{title,"TomTom Traffic",body.toString()});
+                if(++count>=max||details.size()>=max)break;
+            }
+        }
+        if(details.isEmpty())return false;
+        String[][] options=details.values().toArray(new String[0][]);
+        if(options.length==1){showRoadCard(options[0],en);return true;}
+        String[] names=new String[options.length];
+        for(int i=0;i<options.length;i++)names[i]=options[i][0]+" · "+options[i][1];
+        new AlertDialog.Builder(this).setTitle(wholeMap?(en?"Incidents on the map":"Incidentes no mapa"):(en?"Incidents at this location":"Incidentes neste ponto"))
+            .setItems(names,(dialog,i)->showRoadCard(options[i],en))
+            .setNegativeButton(en?"Close":"Fechar",null).show();
+        return true;
+    }
+    private void showRoadCard(String[] details,boolean en){
+        new AlertDialog.Builder(this).setTitle(details[0]).setMessage(details[2])
+            .setPositiveButton(en?"Close":"Fechar",null).show();
     }
     private void dismissMapPanel(){if(mapOptions!=null)mapOptions.dismiss();}
     private void toggleMapPanel(){
@@ -1106,7 +1189,7 @@ public final class DriveActivity extends Activity {
             submitReportPoint(reportType,selected.getLongitude(),selected.getLatitude(),pendingParked,pendingPassenger);
             return true;
         }
-        if (!selecting) return showCommunityDetails(selected)||showOfficialDetails(selected)||showFrpDetails(selected);
+        if (!selecting) return showRoadDetails(selected)||showOfficialDetails(selected)||showFrpDetails(selected);
         if (!RouteService.inIberia(selected.getLongitude(),selected.getLatitude())) {
             routingStatus.setText("Seleciona um ponto em Portugal ou Espanha peninsular.");
             return true;
