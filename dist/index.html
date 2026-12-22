@@ -22,11 +22,14 @@
    <button type="button" id="hybrid" aria-pressed="false" aria-label="Híbrido: fotografia aérea com ruas">Híbrido</button>
   </div>
   <div id="free-map-tools" class="free-map-tools" aria-label="Controlo do GPS livre no mapa" hidden><button type="button" class="secondary" id="free-map-follow" aria-pressed="false">Seguir</button><button type="button" class="secondary" id="free-map-center">Recentrar</button><button type="button" class="secondary" id="free-map-stop">Parar GPS</button></div>
+  <button class="secondary community-map-report" type="button" id="community-open" aria-label="Reportar ocorrência" aria-controls="community-form" disabled>Reportar</button>
  </div>
  <div class="attribution-bar" aria-label="Créditos cartográficos">
   <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
   <span id="visible-ortho-credit" hidden>Imagem: DGT · IGN · iRIG · EOX</span>
   <a id="visible-tomtom-credit" href="https://www.tomtom.com/legal/" target="_blank" rel="noopener noreferrer">© TomTom</a>
+  <a id="visible-frp-credit" href="https://firms.modaps.eosdis.nasa.gov/content/active_fire/" target="_blank" rel="noopener noreferrer" hidden>NASA FIRMS</a>
+  <a id="visible-fogos-credit" href="https://fogos.pt/" target="_blank" rel="noopener noreferrer" hidden>Fogos.pt</a>
   <button type="button" id="open-sources" aria-controls="map-sources" aria-expanded="false">Fontes</button>
  </div>
  <div class="map-state" aria-label="Estado do GPS e do trânsito">
@@ -36,10 +39,29 @@
   <p class="notice" id="community-map-status" role="status" hidden></p>
  </div>
  <p class="notice sr-only" role="status" id="map-status">A carregar mapa de ruas…</p>
+ <div class="community community-report-area" aria-label="Reportar ocorrência">
+ <form id="community-form" autocomplete="off" hidden>
+  <p class="community-caution" id="community-caution"><strong>Usa apenas quando estiveres parado em segurança.</strong> Não uses este formulário para pedir socorro. Em emergência, liga 112.</p>
+  <label class="community-check"><input type="checkbox" id="community-stopped" aria-describedby="community-caution"> Estou parado em segurança.</label>
+  <label for="community-type">Tipo de ocorrência</label>
+  <select id="community-type"><option value="accident">Acidente</option><option value="closure">Estrada cortada</option><option value="hazard">Perigo na via</option><option value="jam">Congestionamento</option></select>
+  <div class="community-actions" aria-label="Escolher o local do alerta">
+   <button class="secondary" type="button" id="community-pick" disabled>Marcar no mapa</button>
+   <button class="secondary" type="button" id="community-center" disabled>Usar centro do mapa</button>
+   <button class="secondary" type="button" id="community-gps" disabled>Usar GPS uma vez</button>
+  </div>
+  <p id="community-point" class="notice" role="status">Ainda não foi escolhido um ponto.</p>
+  <label class="community-check"><input type="checkbox" id="community-consent"> Aceito tornar público este ponto arredondado e o tipo de ocorrência durante até 60 minutos. Não publico o meu nome; o relato fica marcado como «Por confirmar».</label>
+  <p class="small">Nada é enviado ao escolher um ponto ou pedir GPS. O IGNISPYRO Drive não usa o historial nem o seguimento GPS para estes relatos.</p>
+  <div class="community-actions"><button type="submit" class="primary" id="community-send" disabled>Enviar alerta</button><button type="button" class="secondary" id="community-cancel">Cancelar</button></div>
+ </form>
+ <p class="notice" role="status" id="community-status"></p>
+ <button class="secondary" type="button" id="community-delete" hidden>Retirar o meu último alerta</button>
+ </div>
  <details id="map-sources" class="drive-panel">
   <summary>Legenda e fontes</summary>
   <ul class="legend" aria-label="Legenda de trânsito"><li><i class="free"></i>A fluir</li><li><i class="slow"></i>Abrandamento</li><li><i class="moderate"></i>Congestão moderada</li><li><i class="heavy"></i>Congestão forte</li><li><i class="closed"></i>Corte confirmado</li><li><i class="unknown"></i>Sem dados</li></ul>
-  <p class="notice">As linhas azuis mostram a rede oficial, não o trânsito. A ausência de cor não indica via livre. Os incêndios em tempo real não estão ligados.</p>
+  <p class="notice">As linhas azuis mostram a rede oficial, não o trânsito. A ausência de cor não indica via livre. O FRP satélite indica deteções térmicas; não confirma incêndios ativos nem cortes.</p>
   <p class="map-source"><a href="https://openfreemap.org/quick_start/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> · OpenMapTiles · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> · Rede rodoviária nacional: <a href="https://dados.gov.pt/pt/datasets/rede-rodoviaria-nacional/" target="_blank" rel="noopener noreferrer">Infraestruturas de Portugal (PT)</a>, CC BY 4.0; <a href="https://mapas.fomento.gob.es/arcgis/rest/services/Hermes/HERMES_CARRETERAS/MapServer/89" target="_blank" rel="noopener noreferrer">HERMES, Ministerio de Transportes y Movilidad Sostenible (ES)</a>, <a href="https://nap.transportes.gob.es/licencia-datos" target="_blank" rel="noopener noreferrer">licença de dados abertos</a>. Geometrias simplificadas. · Híbrido: <a href="https://www.dgterritorio.gov.pt/novo-catalogo-de-ortofotos-de-portugal-continental-no-centro-de-dados-da-dgt" target="_blank" rel="noopener noreferrer">DGT, ortofotos 2025</a> (continente), CC BY 4.0; <a href="https://pnoa.ign.es/pnoa-imagen/visualizadores-y-servicios-web" target="_blank" rel="noopener noreferrer">IGN Espanha, PNOA</a>, CC BY 4.0; <a href="https://snig.dgterritorio.gov.pt/rndg/srv/api/records/08c3bd64-ccd2-4bde-a8b2-b915bff64dd9" target="_blank" rel="noopener noreferrer">DROTe/iRIG Madeira, ortofotos 2023</a>. Açores e zonas sem ortofoto: <a href="https://cloudless.eox.at/pricing" target="_blank" rel="noopener noreferrer">EOxCloudless</a> · EOX IT Services GmbH (dados Copernicus Sentinel 2016 modificados), CC BY 4.0. Localidades: <a href="https://www.geonames.org/export/" target="_blank" rel="noopener noreferrer">GeoNames</a>, CC BY 4.0.</p>
  </details>
 </section>
@@ -60,9 +82,28 @@
     <label class="show-ip"><input type="checkbox" id="show-live-traffic" checked> Trânsito TomTom</label>
     <label class="show-ip"><input type="checkbox" id="show-live-incidents"> Incidentes TomTom</label>
    </fieldset>
+   <section class="frp-panel" aria-labelledby="frp-title">
+    <h2 id="frp-title">Incêndios e deteções satélite</h2>
+    <label class="show-ip"><input type="checkbox" id="show-frp" disabled> FRP satélite (24 h)</label>
+    <p class="notice" id="frp-status" role="status">Camada desligada.</p>
+    <p class="small"><span class="frp-key" aria-hidden="true">◈</span> Deteção térmica · potência radiativa (MW), com hora UTC. Não é uma ignição confirmada, um perímetro nem prova de incêndio ativo.</p>
+    <p class="small">Recorte da distribuição Europa. A cobertura de todas as ilhas não está confirmada. Nenhuma deteção altera o itinerário.</p>
+    <p class="small">Fonte: <a href="https://firms.modaps.eosdis.nasa.gov/content/active_fire/" target="_blank" rel="noopener noreferrer">NASA FIRMS / NASA EOSDIS LANCE</a>, VIIRS NOAA-20 e NOAA-21.</p>
+    <ul class="small" id="frp-source-status" aria-label="Estado das fontes satélite"></ul>
+    <h3>Dados operacionais separados</h3>
+    <label class="show-ip"><input type="checkbox" id="show-official-fires" disabled> Ocorrências rurais Fogos.pt</label>
+    <p class="notice" id="official-fire-feed" role="status">Camada desligada.</p>
+    <p class="small"><span class="official-fire-marker" aria-hidden="true">△</span> Localização publicada aproximada da ocorrência, não é uma ignição confirmada. <a href="https://fogos.pt/" target="_blank" rel="noopener noreferrer">Fonte: Fogos.pt</a>.</p>
+    <ul class="small" id="operational-fire-status">
+     <li>Incêndios ativos (VOST/SGIF): fonte autorizada indisponível.</li>
+     <li>Pontos de início confirmados: fonte indisponível.</li>
+     <li>Áreas ardidas associadas a incêndios ativos: fonte indisponível.</li>
+     <li>Cortes de estrada associados a incêndios: confirmação indisponível. O trânsito TomTom continua separado.</li>
+    </ul>
+   </section>
    <fieldset class="free-setup"><legend>GPS livre</legend>
     <label for="free-vehicle">Símbolo do veículo</label>
-    <select id="free-vehicle"><option value="car">Carro</option><option value="motorcycle">Mota</option><option value="van">Carrinha</option><option value="truck">Camião</option></select>
+    <select id="free-vehicle"><option value="car">Carro</option><option value="motorcycle">Mota</option><option value="van">Carrinha</option><option value="truck">Camião</option></select></span>
     <p class="small">O símbolo é apenas visual. Ativa o GPS antes de conduzir. O seguimento não guarda o trajeto nem envia coordenadas ao serviço de rotas. O mapa pede mosaicos da área mostrada. Se possível, o ecrã fica ligado.</p>
     <div class="free-gps-actions">
      <button class="secondary" type="button" id="free-follow" aria-pressed="false" hidden>Seguir no mapa</button>
@@ -72,25 +113,9 @@
    <section class="community" aria-labelledby="community-title">
  <div class="community-head"><div><h2 id="community-title">Alertas da comunidade</h2></div><span class="community-tag">Por confirmar</span></div>
  <p class="notice">Relatos de utilizadores, separados dos dados TomTom. Podem estar incorretos, expiram ao fim de 60 minutos e não mudam automaticamente a rota.</p>
- <div class="community-actions"><label class="show-ip"><input type="checkbox" id="show-community" disabled> Mostrar alertas no mapa</label><button class="secondary" type="button" id="community-open" disabled>Reportar ocorrência</button></div>
+ <div class="community-actions"><label class="show-ip"><input type="checkbox" id="show-community" disabled> Mostrar alertas no mapa</label></div>
  <p class="notice" role="status" id="community-feed-status">A aguardar pelo mapa.</p>
- <form id="community-form" autocomplete="off" hidden>
-  <p class="community-caution" id="community-caution"><strong>Usa apenas quando estiveres parado em segurança.</strong> Não uses este formulário para pedir socorro. Em emergência, liga 112.</p>
-  <label class="community-check"><input type="checkbox" id="community-stopped" aria-describedby="community-caution"> Estou parado em segurança.</label>
-  <label for="community-type">Tipo de ocorrência</label>
-  <select id="community-type"><option value="accident">Acidente</option><option value="closure">Estrada cortada</option><option value="hazard">Perigo na via</option><option value="jam">Congestionamento</option></select>
-  <div class="community-actions" aria-label="Escolher o local do alerta">
-   <button class="secondary" type="button" id="community-pick" disabled>Marcar no mapa</button>
-   <button class="secondary" type="button" id="community-center" disabled>Usar centro do mapa</button>
-   <button class="secondary" type="button" id="community-gps" disabled>Usar GPS uma vez</button>
-  </div>
-  <p id="community-point" class="notice" role="status">Ainda não foi escolhido um ponto.</p>
-  <label class="community-check"><input type="checkbox" id="community-consent"> Aceito tornar público este ponto arredondado e o tipo de ocorrência durante até 60 minutos. Não publico o meu nome; o relato fica marcado como «Por confirmar».</label>
-  <p class="small">Nada é enviado ao escolher um ponto ou pedir GPS. O IGNISPYRO Drive não usa o historial nem o seguimento GPS para estes relatos.</p>
-  <div class="community-actions"><button type="submit" class="primary" id="community-send" disabled>Enviar alerta</button><button type="button" class="secondary" id="community-cancel">Cancelar</button></div>
- </form>
- <p class="notice" role="status" id="community-status"></p>
- <button class="secondary" type="button" id="community-delete" hidden>Retirar o meu último alerta</button>
+
 </section>
   </div>
  </details>

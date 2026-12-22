@@ -10,6 +10,8 @@ routes = [{ pattern = "drive.ignispyro.pt", custom_domain = true }]
 [vars]
 PUBLIC_ORIGIN = "https://drive.ignispyro.pt"
 COMMUNITY_REPORTS_ENABLED = "on"
+SATELLITE_FRP_ENABLED = "on"
+FOGOS_PT_ENABLED = "on"
 
 [assets]
 directory = "../../dist"

@@ -1,3 +1,5 @@
+import {thermalMarker} from './fire-satellite.mjs';
+import {officialMarker} from './fire-official.mjs';
 import {trafficStyle,incidentStyle} from './traffic-map.mjs';
 import {localPoint,regions} from './iberia.mjs';
 export const BASE_PATH='./data/osm-liberty.json';
@@ -42,7 +44,7 @@ function reportPopup(title,expires){
  label.textContent=title;valid.textContent=expires;box.append(label,valid);return box;
 }
 function communityHooks(el,map,makeMarker,pointFromClick,focus){
- let markers=[],draft=null;
+ let markers=[],thermal=[],official=[],draft=null;
  const api={
   setReports(reports){
    for(const marker of markers)marker.remove();markers=[];
@@ -51,6 +53,14 @@ function communityHooks(el,map,makeMarker,pointFromClick,focus){
     const node=reportMarker(title,false,report.icon);
     markers.push(makeMarker([report.lon,report.lat],node,reportPopup(title,report.validUntil),false));
    }
+  },
+  setThermal(detections){
+   for(const marker of thermal)marker.remove();thermal=[];
+   for(const detection of detections){const {marker,popup}=thermalMarker(detection);thermal.push(makeMarker(detection.point,marker,popup,false));}
+  },
+  setOfficialFire(fires){
+   for(const marker of official)marker.remove();official=[];
+   for(const fire of fires){const {marker,popup}=officialMarker(fire);official.push(makeMarker(fire.point,marker,popup,false));}
   },
   setDraft(point){
    draft?.remove();draft=null;
@@ -221,7 +231,7 @@ async function makeVectorMap(){
   focus(point){map.easeTo({center:point,zoom:Math.max(14.5,map.getZoom()),duration:0});},
   bearing:()=>map.getBearing()
  });
- return {markers,setRoute,setNavPosition,community,freeGPS};
+ return {markers,setRoute,setNavPosition,community,freeGPS,setThermal:community.setThermal,setOfficialFire:community.setOfficialFire};
 }
 
 export async function makeMap(){
@@ -304,5 +314,5 @@ async function makeFallback(){
   },
   focus([lon,lat]){map.setView([lat,lon],Math.max(14,map.getZoom()),{animate:false});}
  });
- return {markers,setRoute,setNavPosition,community,freeGPS};
+ return {markers,setRoute,setNavPosition,community,freeGPS,setThermal:community.setThermal,setOfficialFire:community.setOfficialFire};
 }

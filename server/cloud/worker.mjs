@@ -1,3 +1,5 @@
+import {isOfficialFire,isOfficialFireInternal,createOfficialFireSnapshot,officialFireEdge} from './fire-fogos.mjs';
+import {isFireSatellite,isFireSatelliteInternal,createSatelliteSnapshot,satelliteEdge} from './fire-satellite.mjs';
 import {isCommunity,isCommunityInternal,communityEdge,communityData,cleanupCommunity} from './community.mjs';
 import {handleRoute} from './route-adapter.mjs';
 import {createTrafficHandler} from './tomtom-traffic.mjs';
@@ -5,11 +7,13 @@ import {createTrafficHandler} from './tomtom-traffic.mjs';
 const limits={routes:18000,routes_osrm:18000,traffic:130000,incidents:50000};
 const serviceError=status=>new Response(null,{status,headers:{'Cache-Control':'no-store'}});
 export class DriveQuota {
-  constructor(ctx){this.ctx=ctx;this.sql=ctx.storage.sql;
+  constructor(ctx,env){this.ctx=ctx;this.sql=ctx.storage.sql;this.satellite=createSatelliteSnapshot(ctx);this.fogos=createOfficialFireSnapshot(ctx,env);
     this.sql.exec('CREATE TABLE IF NOT EXISTS counter (month TEXT PRIMARY KEY, used INTEGER NOT NULL)');
   }
   async fetch(req){
     const pathname=new URL(req.url).pathname;
+    if(isOfficialFireInternal(pathname))return this.fogos(req);
+    if(isFireSatelliteInternal(pathname))return this.satellite(req);
     if(isCommunityInternal(pathname))return communityData(req,this.ctx,this.sql);
     const type=pathname.slice(1);
     if(req.method!=='POST'||!Object.hasOwn(limits,type)) return serviceError(404);
@@ -31,6 +35,8 @@ const traffic=createTrafficHandler();
 export function createWorker({fetcher=fetch,cache=()=>globalThis.caches?.default}={}){
  return {async fetch(req,env,ctx){
   const u=new URL(req.url);
+  if(isFireSatellite(u.pathname))return satelliteEdge(req,env);
+  if(isOfficialFire(u.pathname))return officialFireEdge(req,env);
   if(isCommunity(u.pathname))return communityEdge(req,env);
   if(u.pathname!=='/api/route'&&!u.pathname.startsWith('/api/traffic/')) {
    return u.pathname.startsWith('/api/')?serviceError(404):env.ASSETS?.fetch(req)??serviceError(404);

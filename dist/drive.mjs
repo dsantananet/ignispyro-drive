@@ -2,6 +2,8 @@ import {suggestions} from './iberia.mjs';
 import {makeMap,mapPoint} from './map.mjs';
 import {createRoutingUI} from './routing-ui.mjs';
 import {createCommunityUI} from './community.mjs';
+import {createOfficialFireUI} from './fire-official.mjs';
+import {createFireSatelliteUI} from './fire-satellite.mjs';
 import {createFreeGPS} from './free-gps.mjs';
 let map = null;
 const $=id=>document.getElementById(id);
@@ -36,6 +38,8 @@ const stateChange=new MutationObserver(syncMapState);
 stateChange.observe(communityStatus,{childList:true});
 stateChange.observe($('hybrid'),{attributes:true,attributeFilter:['aria-pressed']});
 
+const fireSatellite=createFireSatelliteUI({getMap:()=>map});
+const officialFire=createOfficialFireUI({getMap:()=>map});
 let syncUpdate=()=>{};
 const guide=createRoutingUI({getMap:()=>map,mapPoint,origin,destination:dest,onChange:()=>syncUpdate()});
 const navigationButton=$('stop-navigation');
@@ -50,8 +54,8 @@ free=createFreeGPS({
  }
 });
 new MutationObserver(()=>{free.syncNavigation();community.syncNavigation();}).observe(navigationButton,{attributes:true,attributeFilter:['hidden']});
-makeMap().then(value=>{map=value;guide.refreshMap();community.attachMap();free.attachMap();syncMapState()}).catch(()=>{
- $('map-status').textContent='Mapa temporariamente indisponível.';$('map-status').classList.remove('sr-only');community.attachMap();free.attachMap();syncMapState();
+makeMap().then(value=>{map=value;guide.refreshMap();community.attachMap();free.attachMap();fireSatellite.attachMap();officialFire.attachMap();syncMapState()}).catch(()=>{
+ $('map-status').textContent='Mapa temporariamente indisponível.';$('map-status').classList.remove('sr-only');community.attachMap();free.attachMap();fireSatellite.attachMap();officialFire.attachMap();syncMapState();
 });
 const options=suggestions().map(value=>{const el=document.createElement('option');el.value=value;return el});$('iberia-places').replaceChildren(...options);
 const clear=()=>{guide.reset();dest.setCustomValidity('');gps.textContent=''};
