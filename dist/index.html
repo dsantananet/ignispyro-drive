@@ -5,6 +5,7 @@
 </head><body>
 
 <header><div class="top"><img class="official-brand" src="./ignispyro-logo.webp" alt="IGNISPYRO" width="157" height="50"><div class="drive-brand"><img width="38" height="38" src="./icon.svg" alt=""><h1 class="product">Drive</h1></div><div class="top-actions">
+ <button class="secondary drive-account" type="button" id="open-account" aria-controls="google-favorites-panel" aria-expanded="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/></svg><span id="account-label">Entrar</span></button>
  <button class="secondary" type="button" id="open-feedback" aria-haspopup="dialog">Avaliar app</button>
  <p id="update-status" class="sr-only" role="status" hidden></p><button id="update-drive" class="secondary" type="button" aria-describedby="update-status" hidden>Atualizar</button>
 </div></div></header>
@@ -132,7 +133,8 @@
    </section>
    <section class="favourites" aria-labelledby="favourites-title">
     <h2 id="favourites-title">Favoritos</h2>
-    <p class="small">Casa, Trabalho e três outros locais. Ficam só neste navegador, sem conta nem sincronização. Neste perfil de navegador, outras pessoas podem vê-los.</p>
+    <div id="google-favorites-panel" hidden></div>
+    <p class="small">Casa, Trabalho e três outros locais. Por omissão ficam só neste navegador. Neste perfil de navegador, outras pessoas podem vê-los.</p>
     <p class="small">Só é enviado um destino ao serviço de rotas se pedires para calcular o itinerário.</p>
     <form id="favourites-form" autocomplete="off">
      <label for="favourite-slot">Lugar</label>

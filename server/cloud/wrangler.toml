@@ -14,11 +14,16 @@ SATELLITE_FRP_ENABLED = "on"
 FOGOS_PT_ENABLED = "on"
 GEOCODE_PROVIDER = "osm-public-beta"
 FEEDBACK_ENABLED = "on"
+GOOGLE_FAVORITES_ENABLED = "off"
+GOOGLE_DRIVE_TEST_ONLY = "on"
+GOOGLE_FEEDBACK_OWNER_ENABLED = "off"
+DRIVE_GOOGLE_WEB_CLIENT_ID = "465315846016-qkuhav25c50qjlgnisarnclp00a2aijn.apps.googleusercontent.com"
+DRIVE_GOOGLE_ANDROID_CLIENT_ID = "465315846016-d0vlrcmfnfvbdj7lvoaki8u3der78bqk.apps.googleusercontent.com"
 
 [assets]
 directory = "../../dist"
 binding = "ASSETS"
-run_worker_first = ["/api/*"]
+run_worker_first = ["/api/*", "/admin/drive-feedback"]
 
 [[durable_objects.bindings]]
 name = "DRIVE_QUOTA"
@@ -43,3 +48,20 @@ simple = { limit = 3, period = 60 }
 name = "FEEDBACK_WRITE_RATE"
 namespace_id = "2026122202"
 simple = { limit = 3, period = 60 }
+
+[[durable_objects.bindings]]
+name = "GOOGLE_DRIVE_AUTH_STORE"
+class_name = "GoogleDriveAuthDO"
+
+[[durable_objects.bindings]]
+name = "GOOGLE_DRIVE_FAVORITES_STORE"
+class_name = "GoogleFavoritesDO"
+
+[[migrations]]
+tag = "v2-google-auth-favorites"
+new_sqlite_classes = ["GoogleDriveAuthDO", "GoogleFavoritesDO"]
+
+[[ratelimits]]
+name = "GOOGLE_AUTH_RATE"
+namespace_id = "2026122205"
+simple = { limit = 12, period = 60 }

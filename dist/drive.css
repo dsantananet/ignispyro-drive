@@ -185,3 +185,13 @@ button.community-marker:not(.is-draft){border-radius:8px;background:var(--incide
  #map-picker[open]>summary{display:none}
  .top:has(#update-drive:not([hidden])) .official-brand{width:86px}
 }
+#google-favorites-panel{margin:.5rem 0;padding:.5rem;background:#edf7f1;border:1px solid #c7d9d0;border-radius:.5rem}
+#google-favorites-panel h2{font-size:1.04rem}#google-favorites-panel p{font-size:.84rem;line-height:1.42}
+#google-favorites-panel button{display:inline-block;margin:.15rem .2rem .15rem 0;min-height:44px;background:white;border:1px solid #9db4a9;color:#173b33;padding:.23rem .42rem}
+#google-favorites-panel ul{padding-left:1rem}#google-favorites-panel label{display:block;font-size:.81rem}#google-favorites-panel input[type=checkbox]{width:auto;min-height:auto}
+
+.top-actions .drive-account{display:inline-flex;align-items:center;justify-content:center;gap:.22rem;min-width:44px;min-height:44px}
+.drive-account svg{width:1.04rem;height:1.04rem;flex:none}
+.drive-account[data-authenticated=true]{background:#dff5e7;border-color:#76b895;color:#145333}
+#google-favorites-panel{scroll-margin-block-start:1rem}
+@media(max-width:350px){.top-actions .drive-account span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
