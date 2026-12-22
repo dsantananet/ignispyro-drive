@@ -96,6 +96,9 @@ export async function handleRoute(req,env,fetcher=fetch){
  try{data=await boundedJSON(req.body,req.headers.get('content-length'),256);}
  catch(e){return e instanceof RangeError?json({error:'Pedido demasiado grande'},413):json({error:'Pedido inválido'},400);}
  if(!usable(data?.start)||!usable(data?.end))return json({error:'Coordenadas inválidas'},400);
+ // Use an explicit allowlist before a rate check or any provider/budget call.
+ const requested=Object.hasOwn(data,'language')?data.language:'pt-PT';
+ if(requested!=='pt-PT'&&requested!=='en-GB')return json({error:'Idioma inválido'},400);
  try {
   if(!await env.routeLimit())return json({error:'Limite temporário'},429);
   const [start,end]=[coords(data.start),coords(data.end)];
@@ -103,12 +106,15 @@ export async function handleRoute(req,env,fetcher=fetch){
   if(env.TOMTOM_API_KEY){
    if(!await env.reserve('routes'))return json({error:'Limite temporário'},429);
    primary=await result(fetcher,routeURL,{method:'POST',
-    headers:{Accept:'application/json','Content-Type':'application/json','Accept-Language':'pt-PT','TomTom-Api-Version':'3','TomTom-Api-Key':env.TOMTOM_API_KEY,
+    headers:{Accept:'application/json','Content-Type':'application/json','Accept-Language':requested,'TomTom-Api-Version':'3','TomTom-Api-Key':env.TOMTOM_API_KEY,
      Attributes:'routes'},
     body:JSON.stringify({routePlanningLocations:{origin:{type:'Point',coordinates:start},destination:{type:'Point',coordinates:end}},
      travelMode:'car',routeType:'fast',traffic:'live',guidance:'instructions',instructionPhonetics:'ipa'})
    },'tomtom');
-   if(primary.route)return json({code:'Ok',routes:[primary.route],provider:'tomtom',liveTraffic:true},200);
+   if(primary.route){
+    const hasText=primary.route.legs[0].steps.some(step=>step.instruction);
+    return json({code:'Ok',routes:[primary.route],provider:'tomtom',liveTraffic:true,guidanceLanguage:hasText?requested:null},200);
+   }
    if(primary.noRoute)return json({error:'Sem itinerário'},422);
   }
   if(base){
@@ -116,7 +122,7 @@ export async function handleRoute(req,env,fetcher=fetch){
    const u=new URL(base);u.pathname=u.pathname.replace(/\/$/,'')+'/route/v1/driving/'+[start,end].map(p=>p.join(',')).join(';');
    u.search='overview=full&steps=true&geometries=geojson&alternatives=false';
    const alt=await result(fetcher,u,{headers:{Accept:'application/json',Authorization:'Bearer '+env.OSRM_ACCESS_TOKEN}},'osrm');
-   if(alt.route)return json({code:'Ok',routes:[alt.route],provider:'osrm',liveTraffic:false},200);
+   if(alt.route)return json({code:'Ok',routes:[alt.route],provider:'osrm',liveTraffic:false,guidanceLanguage:null},200);
    if(alt.noRoute)return json({error:'Sem itinerário'},422);
    if(alt.tooLarge)return json({error:'Itinerário demasiado detalhado'},422);
    if(alt.rate)return json({error:'Limite temporário'},429);

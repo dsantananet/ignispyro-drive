@@ -13,6 +13,7 @@ const sample={routes:[{summary:{lengthInMeters:507000,travelDurationInSeconds:19
   {maneuver:'arrive',routeOffsetInMeters:507000,maneuverPoint:{type:'Point',coordinates:end}}]}]};
 let pulls=[],reservations=[],rateKeys=[],bucket=new Map(),storage=new Map(),waits=[];
 let mode='ok', cacheControl='max-age=95',mime='application/vnd.mapbox-vector-tile';
+let expectedLocale='pt-PT';
 const mocks={
  fetcher:async (url,options)=>{
   const u=new URL(url);pulls.push(u.href);
@@ -27,7 +28,7 @@ const mocks={
   assert.equal(options.headers.Authorization,undefined);
   if(u.pathname==='/maps/orbis/routing/routes/calculate'){
    assert.equal(options.headers['TomTom-Api-Version'],'3');
-   assert.equal(options.headers['Accept-Language'],'pt-PT');
+   assert.equal(options.headers['Accept-Language'],expectedLocale);
    assert.equal(options.headers.Attributes,'routes');
    assert.equal(options.method,'POST');
    assert.deepEqual(JSON.parse(options.body),{routePlanningLocations:{origin:{type:'Point',coordinates:start},
@@ -37,6 +38,7 @@ const mocks={
    if(mode==='no-route')return Response.json({detailedError:{code:'NO_ROUTE_FOUND',message:'sensitive provider detail'}},{status:400});
    if(mode==='no-segment')return Response.json({detailedError:{code:'MAP_MATCHING_FAILURE'}},{status:400});
    if(mode==='broken')return Response.json({routes:[]});
+   if(expectedLocale==='en-GB'){const english=structuredClone(sample);english.routes[0].instructions[1].message='At the roundabout, take the second exit.';return Response.json(english);}
    return Response.json(sample);
   }
   assert.equal(options.headers['TomTom-Api-Version'],'2');
@@ -85,7 +87,21 @@ mime='application/vnd.mapbox-vector-tile';bucket.delete('incidents');
 const answer=await w.fetch(r(),env);
 assert.equal(answer.status,200);assert.equal(answer.headers.get('cache-control'),'no-store');
 const dto=await answer.json();
-assert.equal(dto.provider,'tomtom');assert.equal(dto.liveTraffic,true);
+assert.equal(dto.provider,'tomtom');assert.equal(dto.liveTraffic,true);assert.equal(dto.guidanceLanguage,'pt-PT');
+const languageRequest=language=>new Request(hosted+'/api/route',{method:'POST',
+ headers:{Origin:hosted,'Content-Type':'application/json',...ip},body:JSON.stringify({start,end,language})});
+let lengths=[pulls.length,reservations.length,rateKeys.length];
+for(const invalid of ['fr-FR','en-US','en-gb','pt-PT\r\nX-Foo: bar',null,{},9]){
+ assert.equal((await w.fetch(languageRequest(invalid),env)).status,400);
+}
+assert.deepEqual([pulls.length,reservations.length,rateKeys.length],lengths);
+expectedLocale='en-GB';
+const en=await (await w.fetch(languageRequest('en-GB'),env)).json();
+assert.equal(en.guidanceLanguage,'en-GB');
+assert.match(en.routes[0].legs[0].steps[1].instruction,/second exit/);
+assert.deepEqual(en.routes[0].geometry.coordinates,dto.routes[0].geometry.coordinates);
+assert.equal(en.routes[0].legs[0].steps[1].maneuver.exit,2);
+expectedLocale='pt-PT';
 assert.deepEqual(dto.routes[0].geometry.coordinates,[start,turn,end]);
 assert.equal(dto.routes[0].legs[0].steps[1].maneuver.exit,2);
 assert.equal(dto.routes[0].legs[0].steps[1].distance,369000);
@@ -96,7 +112,7 @@ if(clientPath){
  const {fetchRoute}=await import(pathToFileURL(resolve(clientPath)));
  const normalized=await fetchRoute(start,end,{fetcher:(uri,opts)=>w.fetch(new Request(hosted+uri,{...opts,headers:{...opts.headers,Origin:hosted,...ip}}),env)});
  assert.equal(normalized.distance,507000);assert.equal(normalized.duration,19400);
- assert.match(normalized.steps[1].text,/2\.ª saída/);
+ assert.match(normalized.steps[1].text,/(?:2\.ª|segunda) saída/);
  console.log('PASS actual PWA fetchRoute through Worker fetch and mock provider');
 }
 const fallback={...env,OSRM_FALLBACK:'enabled'};
@@ -107,7 +123,7 @@ for(const outcome of ['no-route','no-segment']){
 }
 mode='throw';assert.equal((await w.fetch(r(),env)).status,502);
 const backup=await (await w.fetch(r(),fallback)).json();
-assert.equal(backup.provider,'osrm');assert.equal(backup.liveTraffic,false);
+assert.equal(backup.provider,'osrm');assert.equal(backup.liveTraffic,false);assert.equal(backup.guidanceLanguage,null);
 for(const forbidden of ['https://router.project-osrm.org','https://routing.openstreetmap.de.','https://valhalla1.openstreetmap.de',hosted]){
  assert.equal((await w.fetch(r(),{...fallback,TOMTOM_API_KEY:'',OSRM_BASE:forbidden})).status,503);
 }
