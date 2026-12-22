@@ -58,7 +58,7 @@ final class FavoriteSyncService {
     }
     private static Snapshot request(String method,String base,String token,boolean allowed,JSONObject data)throws Exception{
         if(!allowed)throw new Failure(412);
-        if(!RouteService.isValidBase(base)||!"https://drive-qa.ignispyro.pt".equals(base.replaceAll("/+$","")))
+        if(!RouteService.isValidBase(base)||!GoogleAccountPolicy.firstParty(base))
             throw new Failure(503);
         if(token==null||token.length()>8192||!token.matches("[A-Za-z0-9._~+/\\-]+=*"))throw new Failure(401);
         String origin=base.replaceAll("/+$","");

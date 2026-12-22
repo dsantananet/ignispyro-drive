@@ -93,6 +93,8 @@ public final class DriveActivity extends Activity {
     private AlertDialog feedbackDialog;
     private final ExecutorService feedbackIo=Executors.newSingleThreadExecutor();
     private boolean feedbackSending;
+    private Button updateButton, updateOptionsButton;
+    private UpdateFeature updateFeature;
     private ImageButton gpsOverlay;
     private Dialog reportSheet;
     private android.widget.ImageView vehicleOverlay;
@@ -325,6 +327,7 @@ public final class DriveActivity extends Activity {
             accountFavorites=new FavoriteAccountFeature(this,new AccountFavoriteHost(){
                 @Override public boolean canUseAccountUi(){return foreground&&!miniMap&&!tracking&&!selecting&&!selectReportPin&&favoritePin<0;}
                 @Override public void message(String text){voiceToast(text);}
+                @Override public FavoriteBook copyLocalForExplicitImport(){return FavoriteBook.decode(favorites.encode());}
                 @Override public void accountSession(long epoch,long expiry){showAccountSession(epoch,expiry);}
                 @Override public void accountPins(long epoch,FavoriteBook book){
                     if(accountMap.put(epoch,book,nowAccount())&&map!=null)map.getStyle(DriveActivity.this::drawAccountMarkers);
@@ -479,6 +482,24 @@ public final class DriveActivity extends Activity {
         LinearLayout feedbackControls=new LinearLayout(this);
         button(feedbackControls,incidentEnglish()?"Rate the app":"Avaliar a app",this::showFeedback);
         mapPanel.addView(feedbackControls);
+        if(UpdateFeature.available()){
+            updateFeature=new UpdateFeature(this,new UpdateHost(){
+                @Override public boolean foregroundForUpdates(){return foreground&&!miniMap;}
+                @Override public boolean safeForUpdateDialog(){return foreground&&!miniMap&&!tracking&&!selecting&&!selectReportPin&&favoritePin<0;}
+                @Override public void updateIndication(boolean available){
+                    if(updateButton!=null)updateButton.setText(available?(incidentEnglish()?"Update available":"Atualização disponível"):
+                        (incidentEnglish()?"Check for updates":"Verificar atualizações"));
+                    if(updateOptionsButton!=null)updateOptionsButton.setText(available?(incidentEnglish()?"Options • update":"Opções • atualização"):
+                        (incidentEnglish()?"Options":"Opções"));
+                }
+                @Override public void updateMessage(String message){voiceToast(message);}
+            });
+            LinearLayout updateControls=new LinearLayout(this);
+            updateButton=button(updateControls,incidentEnglish()?"Check for updates":"Verificar atualizações",()->{
+                dismissMapPanel();if(updateFeature!=null)updateFeature.manual();
+            });
+            mapPanel.addView(updateControls);
+        }
         section("Navegação",false);
         LinearLayout vehicleControls=new LinearLayout(this);
         vehicleButton=button(vehicleControls,"Veículo: "+VEHICLES[vehicle],this::chooseVehicle);
@@ -488,7 +509,7 @@ public final class DriveActivity extends Activity {
         button(locationControls,"Favoritos",this::showFavorites);
         if(accountFavorites!=null){
             LinearLayout accounts=new LinearLayout(this);
-            button(accounts,incidentEnglish()?"Google Account (QA)":"Conta Google (QA)",this::openFavoriteAccount);
+            button(accounts,BuildConfig.DRIVE_GOOGLE_QA?(incidentEnglish()?"Google Account (QA)":"Conta Google (QA)"):(incidentEnglish()?"Google Account":"Conta Google"),this::openFavoriteAccount);
             mapPanel.addView(accounts);
         }
         button(locationControls,"Precisão da localização",this::locationSettings);
@@ -535,6 +556,7 @@ public final class DriveActivity extends Activity {
         freeButton=button(freeControls,"Condução livre",this::toggleFree);
         routeButton=button(freeControls,"Navegar",this::chooseRoute);routeButton.setEnabled(false);
         Button mapButton=button(freeControls,"Opções",this::toggleMapPanel);
+        updateOptionsButton=mapButton;
         freeControls.setPadding(dp(3),dp(3),dp(3),dp(5));
         pill(freeButton,0xFF22674F);pill(routeButton,0xFF233F58);
         pill(mapButton,0xFF233F58);
@@ -1447,7 +1469,7 @@ public final class DriveActivity extends Activity {
         LinearLayout actions=new LinearLayout(this);button(actions,"Atualizar tempos",()->beginFavoriteEta(false));content.addView(actions);
         if(accountFavorites!=null){
             LinearLayout accounts=new LinearLayout(this);
-            button(accounts,incidentEnglish()?"Google Account (QA)":"Conta Google (QA)",this::openFavoriteAccount);
+            button(accounts,BuildConfig.DRIVE_GOOGLE_QA?(incidentEnglish()?"Google Account (QA)":"Conta Google (QA)"):(incidentEnglish()?"Google Account":"Conta Google"),this::openFavoriteAccount);
             content.addView(accounts);
         }
         autoEtaCheck=new CheckBox(this);
@@ -2635,7 +2657,7 @@ public final class DriveActivity extends Activity {
             .setView(scroll).setPositiveButton("Fechar",null).show();
     }
     @Override public void onStart(){ super.onStart(); mapView.onStart(); }
-    @Override public void onResume(){ super.onResume(); foreground=true; if(!mapResumed){mapView.onResume();mapResumed=true;} resumeGpsPermission(); applyFollowCamera(); if(voiceEnabled)ensureSpeech(false); if(!etaOpened){etaOpened=true;if(autoEta)gpsUi.post(()->beginFavoriteEta(true));} if(frpEnabled){gpsUi.removeCallbacks(frpTick);gpsUi.post(frpTick);} if(officialEnabled){gpsUi.removeCallbacks(officialTick);gpsUi.post(officialTick);} gpsUi.removeCallbacks(reportsTick); gpsUi.post(reportsTick); if(showTraffic)gpsUi.post(trafficRefresh); }
+    @Override public void onResume(){ super.onResume(); foreground=true; if(!mapResumed){mapView.onResume();mapResumed=true;} resumeGpsPermission(); applyFollowCamera(); if(voiceEnabled)ensureSpeech(false); if(!etaOpened){etaOpened=true;if(autoEta)gpsUi.post(()->beginFavoriteEta(true));} if(frpEnabled){gpsUi.removeCallbacks(frpTick);gpsUi.post(frpTick);} if(officialEnabled){gpsUi.removeCallbacks(officialTick);gpsUi.post(officialTick);} gpsUi.removeCallbacks(reportsTick); gpsUi.post(reportsTick); if(showTraffic)gpsUi.post(trafficRefresh); if(updateFeature!=null)updateFeature.resume(); }
     @Override public void onPause(){ foreground=false; ++addressGeneration; mapView.cancelPending(); cancelFavoriteEta(); favoritePin=-1;gpsUi.removeCallbacks(favoritePinTimeout); if(Build.VERSION.SDK_INT<26||!isInPictureInPictureMode())pauseVoice(); gpsUi.removeCallbacks(expireReportPin); lastReportLocation=null; gpsUi.removeCallbacks(frpTick); gpsUi.removeCallbacks(officialTick); selectReportPin=false; gpsUi.removeCallbacks(reportsTick); stopFindingOrigin(null); gpsUi.removeCallbacks(trafficRefresh); super.onPause(); }
     @Override public void onStop(){
         pauseVoice();
@@ -2643,7 +2665,7 @@ public final class DriveActivity extends Activity {
         if(mapResumed){mapView.onPause();mapResumed=false;}
         mapView.onStop();super.onStop();
     }
-    @Override public void onDestroy(){ ++routeGeneration; ++addressGeneration; gpsUi.removeCallbacks(expireAccountMap); if(accountFavorites!=null)accountFavorites.close(); addressIo.shutdownNow(); feedbackIo.shutdownNow(); routes.shutdownNow(); etaIo.shutdownNow(); communityIo.shutdownNow(); fireIo.shutdownNow(); if(speech!=null){speech.shutdown();speech=null;} mapView.onDestroy(); super.onDestroy(); }
+    @Override public void onDestroy(){ ++routeGeneration; ++addressGeneration; gpsUi.removeCallbacks(expireAccountMap); if(accountFavorites!=null)accountFavorites.close(); if(updateFeature!=null)updateFeature.close(); addressIo.shutdownNow(); feedbackIo.shutdownNow(); routes.shutdownNow(); etaIo.shutdownNow(); communityIo.shutdownNow(); fireIo.shutdownNow(); if(speech!=null){speech.shutdown();speech=null;} mapView.onDestroy(); super.onDestroy(); }
     @Override public void onLowMemory(){ super.onLowMemory(); mapView.onLowMemory(); }
     @Override public void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out); mapView.onSaveInstanceState(out); out.putBoolean("hybrid",hybrid); out.putBoolean("showTraffic",showTraffic);

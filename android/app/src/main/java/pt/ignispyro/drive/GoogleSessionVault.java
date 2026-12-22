@@ -17,13 +17,13 @@ import javax.crypto.spec.GCMParameterSpec;
 /** Keystore-backed private envelope for the first-party Drive session only. Run off UI thread. */
 final class GoogleSessionVault {
     private static final String PROVIDER="AndroidKeyStore";
-    private static final String ALIAS="pt.ignispyro.drive.account.qa.session.v1";
+    private static final String ALIAS=(BuildConfig.DRIVE_GOOGLE_QA?"pt.ignispyro.drive.account.qa.session.v1":"pt.ignispyro.drive.account.prod.session.v1");
     private static final String CIPHER="AES/GCM/NoPadding";
     private static final int IV_BYTES=12, MAX_STAMP=4096, TAG_BYTES=16;
-    private static final byte[] AAD="pt.ignispyro.drive/account-qa/session-envelope/v1".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] AAD=(BuildConfig.DRIVE_GOOGLE_QA?"pt.ignispyro.drive/account-qa/session-envelope/v1":"pt.ignispyro.drive/account-prod/session-envelope/v1").getBytes(StandardCharsets.UTF_8);
     private final SharedPreferences encrypted;
     GoogleSessionVault(Context context){
-        encrypted=context.getApplicationContext().getSharedPreferences("drive.session.qa.private.v1",Context.MODE_PRIVATE);
+        encrypted=context.getApplicationContext().getSharedPreferences(BuildConfig.DRIVE_GOOGLE_QA?"drive.session.qa.private.v1":"drive.session.prod.private.v1",Context.MODE_PRIVATE);
     }
     private KeyStore keyStore()throws Exception{
         KeyStore keys=KeyStore.getInstance(PROVIDER);keys.load(null);return keys;

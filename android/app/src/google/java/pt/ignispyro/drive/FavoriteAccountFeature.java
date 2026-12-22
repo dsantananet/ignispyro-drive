@@ -28,13 +28,13 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
         account=new GoogleAccountController(activity);
     }
     static boolean enabled(){
-        return BuildConfig.DRIVE_GOOGLE_QA&&GoogleCredentialAdapter.configured()&&
-            GoogleAccountPolicy.firstParty(BuildConfig.DRIVE_GOOGLE_QA_ORIGIN);
+        return (BuildConfig.DRIVE_GOOGLE_QA||BuildConfig.DRIVE_GOOGLE_PROD)&&GoogleCredentialAdapter.configured()&&
+            GoogleAccountPolicy.firstParty(BuildConfig.DRIVE_GOOGLE_AUTH_ORIGIN);
     }
     private boolean usable(){return !closed&&enabled()&&!activity.isFinishing()&&!activity.isDestroyed()&&host.canUseAccountUi();}
     private boolean en(){return "en".equals(Locale.getDefault().getLanguage());}
     private String tr(String pt,String en){return en()?en:pt;}
-    private String base(){return BuildConfig.DRIVE_GOOGLE_QA_ORIGIN;}
+    private String base(){return BuildConfig.DRIVE_GOOGLE_AUTH_ORIGIN;}
     private void note(String pt,String en){host.message(tr(pt,en));}
     void open(){
         if(!usable()||busy)return;
@@ -48,7 +48,7 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
         boolean authenticated=account.approvedSession(epoch,true)!=null;
         if(!authenticated){
             epoch=0;reviewed=null;merge=null;host.hideAccountPins();
-            new AlertDialog.Builder(activity).setTitle(tr("Favoritos de conta · teste","Account favourites · test"))
+            new AlertDialog.Builder(activity).setTitle((BuildConfig.DRIVE_GOOGLE_QA?tr("Favoritos de conta · teste","Account favourites · test"):tr("Favoritos da conta Google","Google Account favourites")))
                 .setMessage(tr("Os favoritos deste aparelho permanecem locais. A conta Google é usada só para iniciar sessão. Não acedemos ao Gmail ou Google Drive.",
                     "This device’s favourites stay local. Your Google account is only used to sign in. Gmail and Google Drive are not accessed."))
                 .setPositiveButton(tr("Escolher Conta Google","Choose Google Account"),(d,w)->{
@@ -58,8 +58,8 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
                 .setNegativeButton(tr("Fechar","Close"),null).show();
             return;
         }
-        new AlertDialog.Builder(activity).setTitle(tr("Favoritos da conta Google · teste","Google Account favourites · test"))
-            .setItems(new String[]{tr("Consultar favoritos da conta","View account favourites"),tr("Rever e guardar favoritos fictícios","Review and save test favourites"),
+        new AlertDialog.Builder(activity).setTitle((BuildConfig.DRIVE_GOOGLE_QA?tr("Favoritos da conta Google · teste","Google Account favourites · test"):tr("Favoritos da conta Google","Google Account favourites")))
+            .setItems(new String[]{tr("Consultar favoritos da conta","View account favourites"),(BuildConfig.DRIVE_GOOGLE_QA?tr("Rever e guardar favoritos fictícios","Review and save test favourites"):tr("Importar favoritos deste aparelho","Import device favourites")),
                 tr("Apagar todos os favoritos na conta","Delete all account favourites"),tr("Terminar sessão Google nesta app","Sign out of Google in this app")},
                 (d,i)->{
                     if(!usable()||busy)return;
@@ -90,6 +90,7 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
         restoring=false;busy=false;epoch=0;reviewed=null;merge=null;host.hideAccountPins();
         if(!usable())return;
         if(cancelled){note("Início de sessão cancelado; os favoritos continuam locais.","Sign-in cancelled; favourites stay local.");return;}
+        if(!BuildConfig.DRIVE_GOOGLE_QA){note("Não foi possível iniciar sessão. Os favoritos locais mantêm-se.","Could not sign in. Local favourites are unchanged.");return;}
         new AlertDialog.Builder(activity).setTitle(tr("Início de sessão QA não concluído","QA sign-in not completed"))
             .setMessage(tr("Código técnico (sem dados pessoais): ","Technical code (no personal data): ")+code)
             .setPositiveButton(tr("Fechar","Close"),null).show();
@@ -104,7 +105,18 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
         if(!usable()||busy)return;
         ++operation;busy=true;epoch=0;reviewed=null;merge=null;host.hideAccountPins();account.signOut(this);
     }
+    private FavoriteBook localForReview(){
+        return BuildConfig.DRIVE_GOOGLE_QA?FavoriteQaFixtures.book(scenario):host.copyLocalForExplicitImport();
+    }
     private void confirmTransfer(){
+        if(!BuildConfig.DRIVE_GOOGLE_QA){
+            new AlertDialog.Builder(activity).setTitle(tr("Rever importação de favoritos","Review favourite import"))
+                .setMessage(tr("Só consulta a conta neste passo. Revê os cinco lugares antes de autorizar o envio dos nomes e pontos selecionados ao IGNISPYRO, associados a esta conta. Nada é enviado ao Google Drive e a lista do aparelho fica intacta.",
+                    "This step only reads the account. Review the five slots before authorising upload of selected names and points to IGNISPYRO, linked to this account. Nothing is sent to Google Drive and your device list is unchanged."))
+                .setPositiveButton(tr("Consultar e rever","Read and review"),(d,w)->readCloud(true,false))
+                .setNegativeButton(tr("Cancelar","Cancel"),null).show();
+            return;
+        }
         new AlertDialog.Builder(activity).setTitle(tr("Dados fictícios para teste","Synthetic test favourites"))
             .setItems(new String[]{tr("Usar cenário fictício A","Use synthetic scenario A"),tr("Usar cenário fictício B","Use synthetic scenario B")},(d,i)->{
                 if(!usable()||busy)return;
@@ -127,7 +139,7 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
                 var result=FavoriteSyncService.read(base(),auth.token,true);
                 main.post(()->{if(!complete(stamp,request))return;
                     if(sync){
-                        var local=FavoriteQaFixtures.book(scenario);reviewed=result;
+                        var local=localForReview();reviewed=result;
                         merge=FavoriteMergePlan.compare(local,result.book(),null,result.revision,stamp);
                         reviewNext();
                     }else if(delete){
@@ -173,8 +185,8 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
                 if(!usable()||account.approvedSession(epoch,true)==null)return;
                 FavoriteBook.Place p=places.get(i);
                 new AlertDialog.Builder(activity).setTitle(p.name)
-                    .setMessage(tr("Favorito privado no ambiente de testes. Não é usado para navegar.",
-                        "Private favourite in the test environment. Not used for navigation."))
+                    .setMessage((BuildConfig.DRIVE_GOOGLE_QA?tr("Favorito privado no ambiente de testes. Não é usado para navegar.",
+                        "Private favourite in the test environment. Not used for navigation."):tr("Favorito privado da conta.","Private account favourite.")))
                     .setNegativeButton(tr("Fechar","Close"),null).show();
             });
         }
@@ -199,13 +211,13 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
     private void showMergePreview(){
         final var proposal=merge;final var source=reviewed;final long stamp=epoch;
         final var finalBook=proposal.result();
-        StringBuilder preview=new StringBuilder(tr("Depois de confirmares, estes nomes e pontos fictícios serão guardados no ambiente de testes do IGNISPYRO. Não altera os favoritos locais.",
-            "After you confirm, these synthetic names and points will be saved in the IGNISPYRO test environment. Device favourites will not change."));
+        StringBuilder preview=new StringBuilder(BuildConfig.DRIVE_GOOGLE_QA?tr("Depois de confirmares, estes nomes e pontos fictícios serão guardados no ambiente de testes do IGNISPYRO. Não altera os favoritos locais.",
+            "After you confirm, these synthetic names and points will be saved in the IGNISPYRO test environment. Device favourites will not change."):tr("Confirma os nomes e pontos que serão enviados para a tua conta IGNISPYRO. A lista local não muda.","Confirm the names and points to send to your IGNISPYRO account. The device list is unchanged."));
         for(int i=0;i<FavoriteBook.CAPACITY;i++)preview.append('\n').append(category(i)).append(": ").append(label(finalBook.get(i)));
         new AlertDialog.Builder(activity).setTitle(tr("Confirmar sincronização","Confirm sync")).setMessage(preview)
             .setPositiveButton(tr("Guardar na conta","Save to account"),(d,w)->{
                 if(!usable()||busy||proposal!=merge)return;
-                if(!proposal.stillCurrent(FavoriteQaFixtures.book(scenario),source.revision,stamp)){
+                if(!proposal.stillCurrent(localForReview(),source.revision,stamp)){
                     note("A lista local ou a sessão mudou. Revê os favoritos antes de enviar.","The device list or session changed. Review favourites before sending.");
                     return;
                 }

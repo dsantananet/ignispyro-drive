@@ -29,7 +29,7 @@ final class GoogleAccountController implements AutoCloseable {
         credential=new GoogleCredentialAdapter(activity);vault=new GoogleSessionVault(activity);
     }
     private boolean current(long stamp){return !closed&&active==stamp;}
-    private String origin(){return BuildConfig.DRIVE_GOOGLE_QA_ORIGIN;}
+    private String origin(){return BuildConfig.DRIVE_GOOGLE_AUTH_ORIGIN;}
     private long now(){return System.currentTimeMillis()/1000;}
     private long invalidate(){
         epoch.newSession();active=epoch.current();session=null;

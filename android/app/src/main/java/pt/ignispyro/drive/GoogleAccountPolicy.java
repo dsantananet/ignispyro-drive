@@ -16,7 +16,11 @@ final class GoogleAccountPolicy {
         return value!=null&&value.matches("[A-Za-z0-9_\\-]{24,256}");
     }
     static boolean firstParty(String configuredOrigin) {
-        return configuredOrigin!=null&&"https://drive-qa.ignispyro.pt".equals(configuredOrigin.replaceAll("/+$",""));
+        if(configuredOrigin==null)return false;
+        String origin=configuredOrigin.replaceAll("/+$","");
+        String supported=BuildConfig.DRIVE_GOOGLE_QA?"https://drive-qa.ignispyro.pt":
+            BuildConfig.DRIVE_GOOGLE_PROD?"https://drive.ignispyro.pt":"";
+        return !supported.isEmpty()&&supported.equals(BuildConfig.DRIVE_GOOGLE_AUTH_ORIGIN)&&supported.equals(origin);
     }
     static final class Epoch {
         private long generation=1;
