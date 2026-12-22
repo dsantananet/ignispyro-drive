@@ -75,11 +75,12 @@ function setSelectedPoint(point,mode='end'){
 const favourites=createFavouritesUI({getMap:()=>map,useDestination:setSelectedPoint});
 // Disabled on the server until both dedicated OAuth clients are verified. No GIS script is loaded here.
 void fetch('/api/auth/google/config',{cache:'no-store',credentials:'same-origin'}).then(async r=>{
- if(!r.ok||!(await r.json()).enabled)return;
+ if(!r.ok)return;
+ const config=await r.json();if(!config.enabled)return;
  const panel=$('google-favorites-panel');
  const picker=$('map-picker'),account=$('open-account'),label=$('account-label');
  const canUse=()=>!free.active()&&navigationButton.hidden;
- const avatar=createAccountAvatars($('account-portrait'),{mayChange:canUse});
+ const avatar=createAccountAvatars($('account-portrait'),{mayChange:canUse,syncEnabled:config.avatarSync===true});
  function expanded(){account.setAttribute('aria-expanded',String(picker.open));}
  picker.addEventListener('toggle',expanded);
  account.addEventListener('click',()=>{
@@ -88,7 +89,7 @@ void fetch('/api/auth/google/config',{cache:'no-store',credentials:'same-origin'
   panel.scrollIntoView({block:'start'});
   panel.querySelector('h2')?.focus({preventScroll:true});
  });
- googleFavorites=mountGoogleFavoritesPanel(panel,{readLocal:()=>favourites.exportSync(),replaceLocal:v=>favourites.replaceSync(v),canUse,shortcut:account,appearancePanel:avatar.panel,onCloud:list=>favourites.setAccountMarkers(list),showOnMap:point=>{
+ googleFavorites=mountGoogleFavoritesPanel(panel,{readLocal:()=>favourites.exportSync(),replaceLocal:v=>favourites.replaceSync(v),canUse,shortcut:account,appearancePanel:avatar.panel,appearanceConnect:avatar.connect,onCloud:list=>favourites.setAccountMarkers(list),showOnMap:point=>{
   picker.open=false;expanded();map?.community?.focus(point);
  },onAuth:auth=>{
   avatar.setActive(auth);

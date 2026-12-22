@@ -2,18 +2,24 @@ import {createAccountKey,createFavoritesStorage,favoritesDO} from './favorites-s
 import {createGoogleTokenVerifier,googleAuthService} from './google-drive-auth.mjs';
 import {GoogleDriveAuthDO,googleAuthDOStore} from './google-drive-store.mjs';
 import {googleFavoritesEdge} from './google-favorites-edge.mjs';
+import {avatarPath,internalAvatarPath,avatarAccountEdge,avatarAccountDO,createAvatarAccountStorage} from './google-avatar.mjs';
 export {GoogleDriveAuthDO};
 const favoritePath='/api/favorites',authPrefix='/api/auth/google/',ownerPath='/admin/drive-feedback';
 const internal='/internal/favorites-v1';
-export const isGoogleDrivePath=p=>p===favoritePath||p.startsWith(authPrefix)||p===ownerPath;
+export const isGoogleDrivePath=p=>p===favoritePath||p===avatarPath||p.startsWith(authPrefix)||p===ownerPath;
 const no=()=>new Response('Não encontrado.',{status:404,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const entity={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
 const esc=s=>String(s).replace(/[&<>"']/g,x=>entity[x]);
 const fmt=new Intl.NumberFormat('pt-PT',{maximumFractionDigits:2});
 const labels={interface:'Facilidade de utilização',gps:'Localização e GPS',navigation:'Navegação e rotas',alerts:'Utilidade dos alertas e trânsito',overall:'Avaliação global'};
 export class GoogleFavoritesDO{
- constructor(ctx){this.readwrite=createFavoritesStorage(ctx,ctx.storage.sql);}
- fetch(req){return new URL(req.url).pathname===internal?this.readwrite(req):no();}
+ constructor(ctx){this.ctx=ctx;}
+ fetch(req){
+  const path=new URL(req.url).pathname;
+  if(path===internal){this.readwrite??=createFavoritesStorage(this.ctx,this.ctx.storage.sql);return this.readwrite(req);}
+  if(path===internalAvatarPath){this.avatar??=createAvatarAccountStorage(this.ctx.storage);return this.avatar(req);}
+  return no();
+ }
 }
 function rateFunction(env){
  // Platform counter receives only a keyed daily digest; neither IP nor digest crosses into favorites storage.
@@ -64,6 +70,8 @@ export function googleDriveFeature(env){
  if(!verify||!accountKey)return async()=>no();
  const auth=googleAuthService({enabled,origin:env.PUBLIC_ORIGIN,...creds,verify,store:googleAuthDOStore(env.GOOGLE_DRIVE_AUTH_STORE),rate:rateFunction(env),accountKey});
  const favorite=googleFavoritesEdge({enabled,auth,origin:env.PUBLIC_ORIGIN,accountStore:favoritesDO(env.GOOGLE_DRIVE_FAVORITES_STORE)});
+ const avatarOn=env.GOOGLE_PROFILE_AVATAR_ENABLED==='on';
+ const avatar=avatarAccountEdge({enabled:avatarOn,auth,origin:env.PUBLIC_ORIGIN,accountStore:avatarAccountDO(env.GOOGLE_DRIVE_FAVORITES_STORE)});
  const ownerOn=env.GOOGLE_FEEDBACK_OWNER_ENABLED==='on'&&typeof env.DRIVE_GOOGLE_ADMIN_SUB==='string'&&/^[A-Za-z0-9._-]{1,255}$/.test(env.DRIVE_GOOGLE_ADMIN_SUB)&&env.DRIVE_QUOTA;
  const panel=createOwnerGooglePanel({enabled:ownerOn,origin:env.PUBLIC_ORIGIN,auth,ownerAccount:ownerOn?accountKey({issuer:'https://accounts.google.com',subject:env.DRIVE_GOOGLE_ADMIN_SUB}):null,
   loadSummary:async()=>{
@@ -72,6 +80,8 @@ export function googleDriveFeature(env){
   }});
  return req=>{
   const path=new URL(req.url).pathname;
+  if(path===avatarPath)return avatar(req);
+  if(avatarOn&&path===authPrefix+'config')return auth.route(req).then(async r=>r.status===200?Response.json({...await r.json(),avatarSync:true},{headers:r.headers}):r);
   return path===favoritePath?favorite(req):path===ownerPath?panel(req):auth.route(req);
  };
 }

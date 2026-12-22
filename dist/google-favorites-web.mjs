@@ -114,6 +114,22 @@ export function createGoogleFavoritesWeb({fetcher=fetch,readLocal,replaceLocal,d
   if(x.status===409)review=null;
   return {status:x.status,requiresPreview:x.status===409};
  }
+ async function avatarPreference(method='GET',avatar){
+  if(!csrf)return {status:401};const serial=flow,expected=csrf;
+  const x=await getJSON('/api/profile/avatar',method,method==='PUT'?{avatar}:undefined);
+  if(serial!==flow)return {status:409};
+  if(x.status===401){forget();return {status:401};}
+  if(x.status!==200)return {status:x.status};
+  // GET is read-only, but still verify that a concurrent account switch
+  // has not changed the cookie before returning any account-specific view.
+  if(method==='GET'){
+   const session=await getJSON(path+'/status');
+   if(serial!==flow)return {status:409};
+   if(session.status===401||session.status===200&&session.body.csrfToken!==expected){forget();return {status:401};}
+   if(session.status!==200)return {status:session.status};
+  }
+  return {status:200,avatar:x.body.avatar};
+ }
  async function logout(){
   if(!csrf)return {status:401};const serial=flow;
   try{
@@ -122,5 +138,5 @@ export function createGoogleFavoritesWeb({fetcher=fetch,readLocal,replaceLocal,d
    return {status:x.status};
   }catch{return {status:503};}
  }
- return {beginLogin,restore,preview,cloudMarkers,saveToCloud,copyMergedToDevice,copyFavoriteToDevice,deleteCloud,logout};
+ return {beginLogin,restore,preview,cloudMarkers,saveToCloud,copyMergedToDevice,copyFavoriteToDevice,deleteCloud,avatarPreference,logout};
 }

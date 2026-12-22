@@ -19,3 +19,7 @@ O logótipo abre o portal IGNISPYRO noutro separador, sem transmitir a referênc
 Na beta.4, os pontos de interesse e as fotografias ficam no armazenamento local do navegador, não são enviados aos favoritos Google. O manifesto aponta apenas para o APK beta.4 assinado do GitHub.
 
 Na beta.5, os avatares ilustrados usam apenas uma opção visual guardada neste navegador, sem solicitar perfil Google ou fazer sincronização.
+
+### Preferência visual na conta (avatar)
+
+No candidato beta.6, `GOOGLE_PROFILE_AVATAR_ENABLED` só é ligado após a validação do candidato Android e mantém a mesma lista de contas autorizadas. Não é necessário nenhum novo secret, migração ou conta Google. O endpoint privado guarda apenas um dos seis códigos de desenho, sem nome, email, imagem, foto de perfil ou tokens. Ativar a flag não amplia as duas contas autorizadas. A aplicação consulta a preferência ao entrar, mas só grava por escolha explícita; a opção «Remover avatar da conta» apaga apenas essa preferência. A cópia visual local e os favoritos são independentes.

@@ -1,7 +1,10 @@
 import {createGoogleFavoritesWeb} from './google-favorites-web.mjs';
 const slots=['Casa','Trabalho','Local 1','Local 2','Local 3'];
-export function mountGoogleFavoritesPanel(root,{readLocal,replaceLocal,doc=document,fetcher=fetch,canUse=()=>true,shortcut,appearancePanel,onAuth=()=>{},onCloud=()=>{},showOnMap=()=>{}}){
+export function mountGoogleFavoritesPanel(root,{readLocal,replaceLocal,doc=document,fetcher=fetch,canUse=()=>true,shortcut,appearancePanel,appearanceConnect,onAuth=()=>{},onCloud=()=>{},showOnMap=()=>{}}){
  const ui=createGoogleFavoritesWeb({readLocal,replaceLocal,doc,fetcher});
+ appearanceConnect?.((method,value)=>ui.avatarPreference(method,value),()=>{
+  state(false);status.textContent='A sessão mudou. Entra novamente para escolher o avatar da conta.';
+ });
  function el(tag,text){const item=doc.createElement(tag);if(text)item.textContent=text;return item;}
  let accountSignal=null;
  try{if(doc.defaultView?.BroadcastChannel)accountSignal=new doc.defaultView.BroadcastChannel('ignis-drive-account-state-v1');}catch{}
