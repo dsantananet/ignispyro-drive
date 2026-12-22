@@ -29,6 +29,48 @@ export function hybridStyle(base){
  return {...base,sources:{...base.sources,sentinel:satellite,...configuredLayers()},
  layers:[...base.layers.filter(x=>!isOverlay(x)),...imageryIds.map(id=>({id:'photo-'+id,type:'raster',source:id,paint:{'raster-fade-duration':0}})),...overlays]};
 }
+function reportMarker(title,draft=false,icon='!'){
+ const el=document.createElement(draft?'span':'button');
+ el.className='community-marker'+(draft?' is-draft':'');
+ if(!draft){el.type='button';el.setAttribute('aria-label',title);}
+ else el.setAttribute('aria-hidden','true');
+ el.textContent=draft?'＋':icon;el.title=title;
+ return el;
+}
+function reportPopup(title,expires){
+ const box=document.createElement('div'), label=document.createElement('strong'), valid=document.createElement('div');
+ label.textContent=title;valid.textContent=expires;box.append(label,valid);return box;
+}
+function communityHooks(el,map,makeMarker,pointFromClick,focus){
+ let markers=[],draft=null;
+ const api={
+  setReports(reports){
+   for(const marker of markers)marker.remove();markers=[];
+   for(const report of reports){
+    const title=report.title+' · Por confirmar';
+    const node=reportMarker(title,false,report.icon);
+    markers.push(makeMarker([report.lon,report.lat],node,reportPopup(title,report.validUntil),false));
+   }
+  },
+  setDraft(point){
+   draft?.remove();draft=null;
+   if(point)draft=makeMarker(point,reportMarker('Ponto escolhido para o alerta',true),null,true);
+  },
+  focus,
+  setPicking(flag){el.classList.toggle('community-picking',flag);},
+  subscribe(onView,onPoint){
+   const click=e=>onPoint(pointFromClick(e));
+   map.on('moveend',onView);map.on('click',click);
+   return ()=>{map.off('moveend',onView);map.off('click',click);};
+  },
+  view(){
+   const b=map.getBounds(),c=map.getCenter();
+   return {zoom:map.getZoom(),bbox:[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()],center:[c.lng,c.lat]};
+  }
+ };
+ return api;
+}
+
 async function makeVectorMap(){
  const L=globalThis.maplibregl, el=document.getElementById('drive-map'), status=document.getElementById('map-status');
  if(!L){status.textContent='Mapa indisponível neste navegador; o planeador continua disponível.';return null;}
@@ -131,7 +173,17 @@ async function makeVectorMap(){
   const element=document.createElement('span');element.className='nav-gps';
   navMarker=new L.Marker({element}).setLngLat(point).addTo(map);
  }
- return {markers,setRoute,setNavPosition};
+ const community=communityHooks(el,map,(point,node,popup,draft)=>{
+  const marker=new L.Marker({element:node,anchor:'center'}).setLngLat(point);
+  if(popup){
+   const detail=new L.Popup({offset:18}).setDOMContent(popup);
+   marker.setPopup(detail);
+   // A real button also supports keyboard activation.
+   node.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();marker.togglePopup();}});
+  }
+  return marker.addTo(map);
+ },e=>[e.lngLat.lng,e.lngLat.lat],point=>map.easeTo({center:point,zoom:Math.max(12,map.getZoom()),duration:0}));
+ return {markers,setRoute,setNavPosition,community};
 }
 
 export async function makeMap(){
@@ -202,5 +254,10 @@ async function makeFallback(){
   if(navPosition)navPosition.setLatLng(ll);
   else navPosition=L.circleMarker(ll,{radius:8,color:'white',weight:2,fillColor:'#1669df',fillOpacity:1}).addTo(map);
  }
- return {markers,setRoute,setNavPosition};
+ const community=communityHooks(el,map,([lon,lat],node,popup,draft)=>{
+  const marker=L.marker([lat,lon],{icon:L.divIcon({className:'community-leaflet-marker',html:node,iconSize:[29,29],iconAnchor:[14,14]}),interactive:!draft,keyboard:false});
+  if(popup)marker.bindPopup(popup);
+  return marker.addTo(map);
+ },e=>[e.latlng.lng,e.latlng.lat],([lon,lat])=>map.setView([lat,lon],Math.max(12,map.getZoom()),{animate:false}));
+ return {markers,setRoute,setNavPosition,community};
 }

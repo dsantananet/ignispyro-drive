@@ -1,12 +1,18 @@
 import {suggestions} from './iberia.mjs';
 import {makeMap,mapPoint} from './map.mjs';
 import {createRoutingUI} from './routing-ui.mjs';
+import {createCommunityUI} from './community.mjs';
 let map = null;
 const $=id=>document.getElementById(id);
 const form=$('route'),origin=$('origin'),dest=$('destination'),gps=$('gps-status');
 let syncUpdate=()=>{};
 const guide=createRoutingUI({getMap:()=>map,mapPoint,origin,destination:dest,onChange:()=>syncUpdate()});
-makeMap().then(value=>{map=value;guide.refreshMap()}).catch(()=>{$('map-status').textContent='Mapa temporariamente indisponível.'});
+const navigationButton=$('stop-navigation');
+const community=createCommunityUI({getMap:()=>map,isNavigating:()=>!navigationButton.hidden});
+new MutationObserver(()=>community.syncNavigation()).observe(navigationButton,{attributes:true,attributeFilter:['hidden']});
+makeMap().then(value=>{map=value;guide.refreshMap();community.attachMap()}).catch(()=>{
+ $('map-status').textContent='Mapa temporariamente indisponível.';community.attachMap();
+});
 const options=suggestions().map(value=>{const el=document.createElement('option');el.value=value;return el});$('iberia-places').replaceChildren(...options);
 const clear=()=>{guide.reset();dest.setCustomValidity('');gps.textContent=''};
 for(const el of [origin,dest])el.addEventListener('input',clear);
