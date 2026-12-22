@@ -145,19 +145,45 @@ public final class DriveActivity extends Activity {
     private Progress.Point fix;
     private LocationManager gps;
     private final Handler gpsUi=new Handler(Looper.getMainLooper());
+    private static final String APPROX_SRC="ignispyro-approximate";
+    private final ApproxPosition approximate=new ApproxPosition();
+    private ApproxPosition.Sample lastApproxCamera;
+    private final Runnable approxTick=this::refreshApproximation;
+    private final LocationListener approximateListener=new LocationListener(){
+        @Override public void onLocationChanged(Location location){
+            if(!tracking||!navigationVisible())return;
+            int source=LocationManager.NETWORK_PROVIDER.equals(location.getProvider())?
+                ApproxPosition.NETWORK:ApproxPosition.FUSED;
+            offerApproximate(location,source);
+        }
+        @Override public void onProviderEnabled(String provider){}
+        @Override public void onProviderDisabled(String provider){
+            approximate.remove(LocationManager.NETWORK_PROVIDER.equals(provider)?
+                ApproxPosition.NETWORK:ApproxPosition.FUSED);
+            lastApproxCamera=null;
+            if(tracking&&fix==null)refreshApproximation();
+        }
+        @Override public void onStatusChanged(String provider,int status,Bundle extras){}
+    };
     private final Runnable gpsTimeout=()->{
         if(!tracking||!navigationVisible())return;
         pauseVoice();
         fix=null;
         followCamera.lost();
-        if(map!=null)map.getStyle(this::drawPosition);
-        this.routingStatus.setText(freeTracking?"Sem posição GPS recente. Aguarda ao ar livre.":"Sem atualização GPS recente. Instruções em pausa.");
+        lastApproxCamera=null;
+        refreshApproximation();
     };
     private final LocationListener listener=new LocationListener() {
         @Override public void onLocationChanged(Location location) { onFix(location); }
         @Override public void onProviderEnabled(String provider) {}
         @Override public void onProviderDisabled(String provider) {
-            if(tracking) stopFollowing("GPS indisponível. Ativa a localização para iniciar navegação.");
+            if(tracking){
+                pauseVoice();
+                fix=null;lastReportLocation=null;
+                approximate.remove(ApproxPosition.WEAK_GNSS);
+                followCamera.lost();lastApproxCamera=null;
+                refreshApproximation();
+            }
             if(findingOrigin)stopFindingOrigin("GPS indisponível. Toca na partida no mapa.");
         }
         @Override public void onStatusChanged(String provider,int status,Bundle extras) {}
@@ -297,7 +323,10 @@ public final class DriveActivity extends Activity {
         stage.addView(vehicleOverlay,new FrameLayout.LayoutParams(dp(58),dp(58),Gravity.TOP|Gravity.START));
         stage.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
             updateVehicleMarker();
-            if(r-l!=or-ol||b-t!=ob-ot)applyFollowCamera();
+            if(r-l!=or-ol||b-t!=ob-ot){
+                if(!applyFollowCamera()&&tracking&&fix==null&&approximate.best(SystemClock.elapsedRealtime())!=null)
+                    refreshApproximation();
+            }
             if(Build.VERSION.SDK_INT>=31&&!miniMap)updatePictureInPicture();
         });
         mapActions=new LinearLayout(this);
@@ -340,6 +369,9 @@ public final class DriveActivity extends Activity {
         vehicleButton=button(vehicleControls,"Veículo: "+VEHICLES[vehicle],this::chooseVehicle);
         voiceLanguageButton=button(vehicleControls,"Voz: "+voiceLanguage,this::chooseVoiceLanguage);
         mapPanel.addView(vehicleControls);
+        LinearLayout locationControls=new LinearLayout(this);
+        button(locationControls,"Precisão da localização",this::locationSettings);
+        mapPanel.addView(locationControls);
         section("Incêndios e satélite",false);
         LinearLayout fireControls=new LinearLayout(this);
         frpButton=button(fireControls,"FRP satélite (24 h)",this::toggleFrp);
@@ -701,6 +733,7 @@ public final class DriveActivity extends Activity {
             CommunityService.covered(location.getLongitude(),location.getLatitude());
     }
     private Location reportFix(){
+        if(tracking&&fix==null)return null;
         if(usableReportFix(lastReportLocation))return lastReportLocation;
         if(!hasPrecisePermission())return null;
         try{
@@ -1137,7 +1170,14 @@ public final class DriveActivity extends Activity {
         requestGps(GPS_FOLLOW);
     }
     private void requestGps(int action){
+        if(action==GPS_FREE&&foreground&&!tracking&&hasApproximatePermission()&&!hasPrecisePermission()){
+            startFree();return;
+        }
         gpsPermission.begin(action,foreground,hasPrecisePermission(),gpsHost);
+    }
+    private boolean hasApproximatePermission(){
+        return checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
+            ||hasPrecisePermission();
     }
     private boolean hasPrecisePermission(){
         return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED;
@@ -1150,6 +1190,7 @@ public final class DriveActivity extends Activity {
         if(code==GPS_PERMISSION)gpsPermission.result(foreground,hasPrecisePermission(),gpsHost);
     }
     private void gpsDenied(int action){
+        if(action==GPS_FREE&&foreground&&hasApproximatePermission()){startFree();return;}
         if(action==GPS_REPORT)setCommunityMessage("GPS sem permissão. Reporta com um ponto no mapa.");
         else if(checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED)
             routingStatus.setText("Só tens localização aproximada. Ativa «Usar localização precisa» nas permissões do Android para navegar.");
@@ -1208,20 +1249,24 @@ public final class DriveActivity extends Activity {
         if(!foreground||currentRoute==null) return;
         gps=(LocationManager)getSystemService(LOCATION_SERVICE);
         try {
-            if(gps==null||!gps.isProviderEnabled(LocationManager.GPS_PROVIDER)){
-                routingStatus.setText("Ativa a localização do telemóvel para seguir a rota.");
+            if(gps==null||!locationOn()){
+                routingStatus.setText("Ativa a localização do Android para seguir a rota.");
                 return;
             }
-            tracking=true;routeGpsStamp=0;
+            tracking=true;routeGpsStamp=0;fix=null;
             followCamera.start();
             gpsOverlay.setContentDescription("Recentrar GPS");
             updatePictureInPicture();
-            gps.requestLocationUpdates(LocationManager.GPS_PROVIDER,1000,0f,listener);
-            gpsUi.postDelayed(gpsTimeout,8500);
             followButton.setText("Pausar GPS");
-            routingStatus.setText("A aguardar posição GPS. Começa junto da partida.");
+            routingStatus.setText("A localizar. As instruções só começam com GPS preciso.");
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            Location latest=gps.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+            if(!startTrackingProviders()){
+                stopFollowing("Localização indisponível. Vê Precisão da localização nas Opções.");
+                return;
+            }
+            gpsUi.postDelayed(gpsTimeout,8500);
+            Location latest=hasPrecisePermission()&&providerOn(LocationManager.GPS_PROVIDER)?
+                gps.getLastKnownLocation(LocationManager.GPS_PROVIDER):null;
             if(latest!=null&&latest.hasAccuracy()&&latest.getAccuracy()<=30&&
                 FreeGps.precise(latest.getAccuracy(),latest.getElapsedRealtimeNanos()/1_000_000,SystemClock.elapsedRealtime()))
                 onFix(latest);
@@ -1245,8 +1290,11 @@ public final class DriveActivity extends Activity {
         if(freeButton!=null)freeButton.setText("Condução livre");
         if(gpsOverlay!=null)gpsOverlay.setContentDescription("Localizar e acompanhar GPS");
         gpsUi.removeCallbacks(gpsTimeout);
+        gpsUi.removeCallbacks(approxTick);
+        approximate.clear();lastApproxCamera=null;
         if(gps!=null) {
-            try { gps.removeUpdates(listener); } catch(SecurityException ignored) {}
+            try{gps.removeUpdates(listener);}catch(SecurityException ignored){}
+            try{gps.removeUpdates(approximateListener);}catch(SecurityException ignored){}
             gps=null;
         }
         getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -1269,9 +1317,9 @@ public final class DriveActivity extends Activity {
         int step=gpsProgress.update(position,location.hasAccuracy()?location.getAccuracy():Double.NaN,fixMs,nowMs);
         if(step==Progress.UNRELIABLE) {
             pauseVoice();
-            fix=null;followCamera.lost();
-            map.getStyle(this::drawPosition);
-            routingStatus.setText("GPS sem precisão suficiente. Instruções em pausa.");
+            fix=null;followCamera.lost();lastApproxCamera=null;
+            offerApproximate(location,ApproxPosition.WEAK_GNSS);
+            refreshApproximation();
             return;
         }
         gpsUi.removeCallbacks(gpsTimeout);
@@ -1318,10 +1366,10 @@ public final class DriveActivity extends Activity {
         if(!foreground||map==null)return;
         gps=(LocationManager)getSystemService(LOCATION_SERVICE);
         try{
-            if(gps==null||!gps.isProviderEnabled(LocationManager.GPS_PROVIDER)){
-                routingStatus.setText("Ativa a localização do telemóvel para a condução livre.");return;
+            if(gps==null||!locationOn()){
+                routingStatus.setText("Ativa a localização do Android para a Condução Livre.");return;
             }
-            freeTracking=true;tracking=true;freeGps.reset();followCamera.start();
+            freeTracking=true;tracking=true;fix=null;freeGps.reset();followCamera.start();
             gpsOverlay.setContentDescription("Recentrar GPS");
             updatePictureInPicture();
             freeButton.setText("Parar GPS");
@@ -1331,11 +1379,15 @@ public final class DriveActivity extends Activity {
             communityLiveButton.setVisibility(android.view.View.VISIBLE);
             setCommunityMessage("Relatos ao vivo opcionais durante GPS.");
             map.getStyle(this::drawRoute);
-            routingStatus.setText("Condução livre ativa · à espera de GPS preciso. Não precisa de destino.");
+            routingStatus.setText("A localizar. O mapa também aceita uma posição aproximada.");
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            gps.requestLocationUpdates(LocationManager.GPS_PROVIDER,1000,0f,listener);
+            if(!startTrackingProviders()){
+                stopFollowing("Localização indisponível. Vê Precisão da localização nas Opções.");
+                return;
+            }
             gpsUi.postDelayed(gpsTimeout,8500);
-            Location recent=gps.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+            Location recent=hasPrecisePermission()&&providerOn(LocationManager.GPS_PROVIDER)?
+                gps.getLastKnownLocation(LocationManager.GPS_PROVIDER):null;
             if(recent!=null && FreeGps.precise(recent.hasAccuracy()?recent.getAccuracy():Double.NaN,
                 recent.getElapsedRealtimeNanos()/1_000_000,SystemClock.elapsedRealtime()))onFreeFix(recent);
         }catch(SecurityException|IllegalArgumentException ex){
@@ -1349,11 +1401,9 @@ public final class DriveActivity extends Activity {
         if(freeGps.alreadySeen(stamp))return;
         if(!freeGps.accept(location.getLongitude(),location.getLatitude(),
             location.hasAccuracy()?location.getAccuracy():Double.NaN,stamp,now)){
-            fix=null;followCamera.lost();
-            map.getStyle(this::drawPosition);
-            routingStatus.setText(location.hasAccuracy()&&location.getAccuracy()>35?
-                "GPS recebido com precisão de ±"+Math.round(location.getAccuracy())+" m. Aguarda melhor sinal.":
-                "Sem posição GPS recente ou válida. Aguarda melhor sinal.");
+            fix=null;followCamera.lost();lastApproxCamera=null;
+            offerApproximate(location,ApproxPosition.WEAK_GNSS);
+            refreshApproximation();
             return;
         }
         fix=new Progress.Point(location.getLongitude(),location.getLatitude());
@@ -1379,7 +1429,10 @@ public final class DriveActivity extends Activity {
         cancelReportPin();
         followCamera.recenter();
         gpsOverlay.setContentDescription("Recentrar GPS");
-        if(!applyFollowCamera())routingStatus.setText("A localizar GPS. Aguarda uma posição precisa.");
+        if(!applyFollowCamera()){
+            lastApproxCamera=null;
+            refreshApproximation();
+        }
     }
     private boolean applyFollowCamera(){
         return map!=null&&mapStage!=null&&navigationVisible()&&
@@ -1473,6 +1526,7 @@ public final class DriveActivity extends Activity {
     }
     private void drawPosition(Style style) {
         updateVehicleMarker();
+        drawApproximation(style);
         String id="ignispyro-gps";
         GeoJsonSource source=style.getSourceAs(id);
         if(fix==null||tracking){
@@ -1485,6 +1539,116 @@ public final class DriveActivity extends Activity {
             style.addLayer(new CircleLayer(id,id).withProperties(circleColor("#1F78FF"),circleRadius(8f),
                 circleStrokeColor("#FFFFFF"),circleStrokeWidth(3f)));
         }else source.setGeoJson(feature);
+    }
+    private boolean locationOn(){
+        if(gps==null)return false;
+        if(Build.VERSION.SDK_INT>=28)return gps.isLocationEnabled();
+        return providerOn(LocationManager.GPS_PROVIDER)||providerOn(LocationManager.NETWORK_PROVIDER);
+    }
+    private boolean providerOn(String name){
+        if(gps==null)return false;
+        try{return gps.isProviderEnabled(name);}catch(IllegalArgumentException|SecurityException ex){return false;}
+    }
+    private boolean startTrackingProviders(){
+        approximate.clear();lastApproxCamera=null;
+        boolean precise=false,fused=false,network=false;
+        if(hasPrecisePermission()&&gps.getAllProviders().contains(LocationManager.GPS_PROVIDER)){
+            try{
+                gps.requestLocationUpdates(LocationManager.GPS_PROVIDER,1000,0f,listener);
+                precise=true;
+            }catch(SecurityException|IllegalArgumentException ignored){}
+        }
+        if(hasApproximatePermission()){
+            if(Build.VERSION.SDK_INT>=31)fused=subscribeApproximate(LocationManager.FUSED_PROVIDER,ApproxPosition.FUSED);
+            network=subscribeApproximate(LocationManager.NETWORK_PROVIDER,ApproxPosition.NETWORK);
+        }
+        return precise||fused||network;
+    }
+    private boolean subscribeApproximate(String name,int source){
+        if(!providerOn(name))return false;
+        try{
+            gps.requestLocationUpdates(name,2500,0f,approximateListener);
+            Location previous=gps.getLastKnownLocation(name);
+            if(previous!=null)offerApproximate(previous,source);
+            return true;
+        }catch(SecurityException|IllegalArgumentException ex){return false;}
+    }
+    private void offerApproximate(Location position,int source){
+        if(!position.hasAccuracy())return;
+        if(approximate.accept(position.getLatitude(),position.getLongitude(),position.getAccuracy(),
+            position.getElapsedRealtimeNanos()/1_000_000,SystemClock.elapsedRealtime(),source)&&fix==null)
+            refreshApproximation();
+    }
+    private void refreshApproximation(){
+        gpsUi.removeCallbacks(approxTick);
+        if(!tracking||!navigationVisible()||fix!=null)return;
+        long now=SystemClock.elapsedRealtime();
+        ApproxPosition.Sample coarse=locationOn()?approximate.best(now):null;
+        if(coarse==null){
+            lastApproxCamera=null;
+            routingStatus.setText(!locationOn()?"Ativa a localização do Android nas Opções.":
+                "Sem posição recente. Vê Precisão da localização nas Opções.");
+        }else{
+            long seconds=coarse.age(now)/1000;
+            String age=seconds<3?"agora":seconds+" s";
+            String measured=coarse.radius>=1000?
+                String.format(new Locale("pt","PT"),"%.1f km",coarse.radius/1000):
+                Math.round(coarse.radius)+" m";
+            routingStatus.setText("Posição aproximada · ±"+measured+" · "+age+
+                (freeTracking?"":" · instruções em pausa"));
+            if(map!=null&&mapStage.getWidth()>0&&mapStage.getHeight()>0&&followCamera.following()&&
+                !selectReportPin&&lastApproxCamera!=coarse){
+                CameraPosition next=new CameraPosition.Builder(map.getCameraPosition())
+                    .target(new LatLng(coarse.lat,coarse.lon)).zoom(coarse.zoom())
+                    .bearing(0).tilt(0).padding(new double[]{0,0,0,0}).build();
+                map.moveCamera(CameraUpdateFactory.newCameraPosition(next));
+                lastApproxCamera=coarse;
+            }
+            gpsUi.postDelayed(approxTick,Math.max(1,Math.min(2500,ApproxPosition.TTL_MS-coarse.age(now))));
+        }
+        if(map!=null)map.getStyle(this::drawPosition);
+    }
+    private void drawApproximation(Style style){
+        if(style==null)return;
+        GeoJsonSource source=style.getSourceAs(APPROX_SRC);
+        ApproxPosition.Sample coarse=tracking&&fix==null&&locationOn()?approximate.best(SystemClock.elapsedRealtime()):null;
+        if(coarse==null){
+            if(source!=null){style.removeLayer(APPROX_SRC+"-dot");style.removeLayer(APPROX_SRC+"-area");style.removeSource(APPROX_SRC);}
+            return;
+        }
+        java.util.List<Point> ring=new ArrayList<>();
+        for(int i=0;i<48;i++){
+            double[] p=coarse.atBearing(i*Math.PI/24);
+            ring.add(Point.fromLngLat(p[0],p[1]));
+        }
+        ring.add(ring.get(0));
+        org.maplibre.geojson.FeatureCollection shapes=org.maplibre.geojson.FeatureCollection.fromFeatures(new Feature[]{
+            Feature.fromGeometry(org.maplibre.geojson.Polygon.fromLngLats(java.util.Collections.singletonList(ring))),
+            Feature.fromGeometry(Point.fromLngLat(coarse.lon,coarse.lat))
+        });
+        if(source==null){
+            style.addSource(new GeoJsonSource(APPROX_SRC,shapes));
+            style.addLayer(new org.maplibre.android.style.layers.FillLayer(APPROX_SRC+"-area",APPROX_SRC).withProperties(
+                org.maplibre.android.style.layers.PropertyFactory.fillColor("#3A84D6"),
+                org.maplibre.android.style.layers.PropertyFactory.fillOutlineColor("#236BB2"),
+                org.maplibre.android.style.layers.PropertyFactory.fillOpacity(.22f)));
+            style.addLayer(new CircleLayer(APPROX_SRC+"-dot",APPROX_SRC).withProperties(
+                circleColor("#3778B9"),circleRadius(5f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(2f)));
+        }else source.setGeoJson(shapes);
+    }
+    private void locationSettings(){
+        if(!foreground||miniMap)return;
+        new AlertDialog.Builder(this).setTitle("Precisão da localização")
+            .setMessage("Em interiores, o Android pode estimar a posição por Wi-Fi e rede móvel. A estimativa não substitui o GPS preciso para navegar ou reportar.")
+            .setItems(new String[]{"Localização e precisão do Android","Permissões do IGNISPYRO Drive"},(d,index)->{
+                try{
+                    android.content.Intent intent=new android.content.Intent(index==0?
+                        android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS:
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                    if(index==1)intent.setData(android.net.Uri.parse("package:"+getPackageName()));
+                    startActivity(intent);
+                }catch(android.content.ActivityNotFoundException ex){voiceToast("Abre as definições de localização do Android.");}
+            }).setNegativeButton("Fechar",null).show();
     }
     private boolean supportsMiniMap(){
         return Build.VERSION.SDK_INT>=26 &&
@@ -1538,7 +1702,7 @@ public final class DriveActivity extends Activity {
             mapActions.setVisibility(View.VISIBLE);
             routingStatus.setTextSize(14f);routingStatus.setMaxLines(Integer.MAX_VALUE);
         }
-        applyFollowCamera();
+        if(!applyFollowCamera()&&tracking&&fix==null){lastApproxCamera=null;refreshApproximation();}
         updateVehicleMarker();
     }
     private void chooseVoiceLanguage(){
