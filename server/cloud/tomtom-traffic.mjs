@@ -1,23 +1,24 @@
+import {coverage} from './route-adapter.mjs';
 const mime = 'application/vnd.mapbox-vector-tile';
 const unavailable = (status) => new Response(null,{status,headers:{'Cache-Control':'no-store'}});
 export function createTrafficHandler({fetcher=fetch}={}) {
   return async (r, env, requestProvider=fetcher) => {
     const url = new URL(r.url);
-    const m = /^\/api\/traffic\/flow\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.pbf$/.exec(url.pathname);
+    const m = /^\/api\/traffic\/(flow|incidents)\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.pbf$/.exec(url.pathname);
     if (!m || url.search) return unavailable(404);
     if (r.method!=='GET') return unavailable(405);
     if ((r.headers.has('Origin') && r.headers.get('Origin')!==url.origin) ||
         (r.headers.has('Sec-Fetch-Site') && r.headers.get('Sec-Fetch-Site')!=='same-origin')) return unavailable(403);
-    const [,zs,xs,ys]=m, z=Number(zs),x=Number(xs),y=Number(ys),n=2**z;
+    const [,kind,zs,xs,ys]=m, z=Number(zs),x=Number(xs),y=Number(ys),n=2**z;
     if(z<7 || z>17 || x>=n || y>=n) return unavailable(404);
     const lon=x=>x/n*360-180, lat=y=>Math.atan(Math.sinh(Math.PI*(1-2*y/n)))*180/Math.PI;
     const inBounds=([w,s,e,n])=>lon(x+1)>w && lon(x)<e && lat(y)>s && lat(y+1)<n;
-    if(![[-10,35,5,45],[-32,36,-24,41],[-18,31,-15,34]].some(inBounds)) return unavailable(404);
+    if(!coverage.some(inBounds)) return unavailable(404);
     if(!env.TOMTOM_TRAFFIC_API_KEY || !env.trafficBudget || !env.trafficLimit) return unavailable(503);
     try {
-      const rate=await env.trafficLimit(r);
+      const rate=await env.trafficLimit(kind);
       if(!rate) return unavailable(429);
-      const edgeKey=new Request(url.origin+'/api/traffic/flow/'+z+'/'+x+'/'+y+'.pbf');
+      const edgeKey=new Request(url.origin+'/api/traffic/'+kind+'/'+z+'/'+x+'/'+y+'.pbf');
       let cached;
       try { cached=await env.trafficCache?.match(edgeKey); } catch {}
       if(cached) {
@@ -25,9 +26,9 @@ export function createTrafficHandler({fetcher=fetch}={}) {
         return new Response(cached.body,{headers});
       }
       // Must reserve from an atomic monthly counter before making the outbound API call.
-      if(!await env.trafficBudget()) return unavailable(429);
-      const upstream=await requestProvider('https://api.tomtom.com/maps/orbis/traffic/flow/vector/tile/'+z+'/'+x+'/'+y,{
-        headers:{Accept:mime,'TomTom-Api-Version':'2','TomTom-Api-Key':env.TOMTOM_TRAFFIC_API_KEY},
+      if(!await env.trafficBudget(kind)) return unavailable(429);
+      const upstream=await requestProvider('https://api.tomtom.com/maps/orbis/traffic/'+kind+'/vector/tile/'+z+'/'+x+'/'+y,{
+        headers:{Accept:mime,'TomTom-Api-Version':'2','TomTom-Api-Key':env.TOMTOM_TRAFFIC_API_KEY,Attributes:kind==='flow'?'tags(relative_speed,road_closure,road_category)':'tags(icon_category,magnitude_of_delay,delay_in_seconds),timeValidity(present)'},
         redirect:'error',signal:AbortSignal.timeout(6000),
       });
       if(upstream.status===429) return unavailable(429);

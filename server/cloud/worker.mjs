@@ -1,7 +1,7 @@
 import {handleRoute} from './route-adapter.mjs';
 import {createTrafficHandler} from './tomtom-traffic.mjs';
 
-const limits={routes:18000,traffic:180000};
+const limits={routes:18000,routes_osrm:18000,traffic:130000,incidents:50000};
 const serviceError=status=>new Response(null,{status,headers:{'Cache-Control':'no-store'}});
 export class DriveQuota {
   constructor(ctx){this.ctx=ctx;this.sql=ctx.storage.sql;
@@ -36,20 +36,19 @@ export function createWorker({fetcher=fetch,cache=()=>globalThis.caches?.default
   if(!ip) return serviceError(503);
   const rate=prefix=>env.DRIVE_CLIENT_RATE.limit({key:prefix+':'+ip});
   if(u.pathname==='/api/route'){
-   if(!env.OSRM_BASE||!env.OSRM_ACCESS_TOKEN) return serviceError(503);
-   let configuration;
-   try {configuration=new URL(env.OSRM_BASE);} catch {return serviceError(503);}
-   if(configuration.origin===u.origin) return serviceError(503);
-   const answer=await handleRoute(req,{
-    PUBLIC_ORIGIN:env.PUBLIC_ORIGIN,OSRM_BASE:configuration.href,
-    ROUTE_RATE:{limit:()=>rate('route')},ROUTE_GLOBAL_RATE:{limit:async()=>({success:await reserve(env,'routes')})}
-   },(url,options)=>fetcher(url,{...options,headers:{...options.headers,Authorization:'Bearer '+env.OSRM_ACCESS_TOKEN}}));
-   return answer;
+   return handleRoute(req,{
+    PUBLIC_ORIGIN:env.PUBLIC_ORIGIN,
+    TOMTOM_API_KEY:env.TOMTOM_API_KEY,
+    OSRM_BASE:env.OSRM_BASE,OSRM_ACCESS_TOKEN:env.OSRM_ACCESS_TOKEN,OSRM_FALLBACK:env.OSRM_FALLBACK,
+    routeLimit:async()=>Boolean((await rate('route')).success),
+    reserve:name=>reserve(env,name)
+   },fetcher);
   }
+
   return traffic(req,{
-    TOMTOM_TRAFFIC_API_KEY:env.TOMTOM_TRAFFIC_API_KEY,TOMTOM_EDGE_CACHE:env.TOMTOM_EDGE_CACHE,
-    trafficLimit:async()=>Boolean((await rate('flow')).success),
-    trafficBudget:()=>reserve(env,'traffic'),
+    TOMTOM_TRAFFIC_API_KEY:env.TOMTOM_TRAFFIC_API_KEY||env.TOMTOM_API_KEY,TOMTOM_EDGE_CACHE:env.TOMTOM_EDGE_CACHE,
+    trafficLimit:async kind=>Boolean((await rate(kind)).success),
+    trafficBudget:kind=>reserve(env,kind==='flow'?'traffic':'incidents'),
     trafficCache:cache(),trafficWaitUntil:promise=>ctx?.waitUntil(promise)
   },fetcher);
  }};
