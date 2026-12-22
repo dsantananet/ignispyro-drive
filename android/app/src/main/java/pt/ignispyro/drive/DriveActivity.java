@@ -45,7 +45,7 @@ import android.widget.ImageButton;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.text.Normalizer;
+
 import org.json.JSONArray;
 import java.util.ArrayList;
 import java.util.Locale;
@@ -56,7 +56,7 @@ import org.maplibre.android.MapLibre;
 import org.maplibre.android.camera.CameraUpdateFactory;
 import org.maplibre.android.geometry.LatLng;
 import org.maplibre.android.maps.MapLibreMap;
-import org.maplibre.android.maps.MapView;
+
 import org.maplibre.android.maps.Style;
 import org.maplibre.android.style.layers.Layer;
 import org.maplibre.android.style.layers.RasterLayer;
@@ -80,10 +80,16 @@ public final class DriveActivity extends Activity {
     private static final String PT = "https://geo.dgterritorio.gov.pt/wms/ortos2025";
     private static final String ES = "https://www.ign.es/wms-inspire/pnoa-ma";
     private static final int NAVY = Color.rgb(10,31,51);
-    private MapView mapView;
+    private HoldMapView mapView;
+    private static final String MAP_SEARCH_PIN="ignispyro-local-search-pin";
+    private SearchPoint selectedSearchPoint;
+    private String selectedSearchLabel;
+    private final ExecutorService addressIo=Executors.newSingleThreadExecutor();
+    private int addressGeneration;
     private LinearLayout chromeRoot;
     private FrameLayout mapStage;
     private LinearLayout mapActions;
+    private ImageButton mapSearchButton;
     private ImageButton gpsOverlay;
     private Dialog reportSheet;
     private android.widget.ImageView vehicleOverlay;
@@ -353,7 +359,10 @@ public final class DriveActivity extends Activity {
         });
         hybridButton.setEnabled(false);
 
-        mapView = new MapView(this);
+        mapView = new HoldMapView(this,new HoldMapView.Listener(){
+            @Override public boolean canHold(){return canChooseMapPoint();}
+            @Override public void held(float x,float y){heldMapPoint(x,y);}
+        });
         mapView.onCreate(saved);
         chromeRoot=root;
         FrameLayout stage=new FrameLayout(this);
@@ -381,6 +390,10 @@ public final class DriveActivity extends Activity {
         LinearLayout.LayoutParams reportSize=new LinearLayout.LayoutParams(dp(52),dp(52));
         reportSize.topMargin=dp(12);
         mapActions.addView(reportFab(),reportSize);
+        FrameLayout.LayoutParams searchPosition=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.START);
+        searchPosition.setMargins(dp(12),dp(12),dp(12),0);
+        mapSearchButton=searchFab();
+        stage.addView(mapSearchButton,searchPosition);
         FrameLayout.LayoutParams floating=new FrameLayout.LayoutParams(-2,-2,Gravity.END|Gravity.CENTER_VERTICAL);
         floating.setMarginEnd(dp(6));
         stage.addView(mapActions,floating);
@@ -473,7 +486,7 @@ public final class DriveActivity extends Activity {
         freeButton.setEnabled(false);
         root.addView(freeControls);
         destinationControls=new LinearLayout(this);
-        button(destinationControls,"Pesquisar destino",this::searchDestination);
+        button(destinationControls,"Pesquisar destino",this::openAddressSearch);
         button(destinationControls,"Favoritos",this::showFavorites);
         destinationControls.setVisibility(android.view.View.GONE);
         root.addView(destinationControls);
@@ -503,7 +516,7 @@ public final class DriveActivity extends Activity {
                 if(!trafficButton.isEnabled()) trafficStatus.setText("Trânsito indisponível");
                 else applyTraffic(style);
                 drawCommunity(style);
-                drawFrp(style);drawOfficial(style);drawFavoriteMarkers(style);
+                drawFrp(style);drawOfficial(style);drawFavoriteMarkers(style);drawSearchPin(style);
                 if(foreground){gpsUi.removeCallbacks(reportsTick);gpsUi.post(reportsTick);}
             });
         });
@@ -1190,7 +1203,7 @@ public final class DriveActivity extends Activity {
             submitReportPoint(reportType,selected.getLongitude(),selected.getLatitude(),pendingParked,pendingPassenger);
             return true;
         }
-        if (!selecting) return showFavoriteMarker(selected)||showRoadDetails(selected)||showOfficialDetails(selected)||showFrpDetails(selected);
+        if (!selecting) return showSearchPin(selected)||showFavoriteMarker(selected)||showRoadDetails(selected)||showOfficialDetails(selected)||showFrpDetails(selected);
         if (!RouteService.inIberia(selected.getLongitude(),selected.getLatitude())) {
             routingStatus.setText("Seleciona um ponto em Portugal ou Espanha peninsular.");
             return true;
@@ -1487,49 +1500,210 @@ public final class DriveActivity extends Activity {
         });
         return true;
     }
-    private void searchDestination(){
-        if(!selecting||origin==null)return;
-        EditText query=new EditText(this);
-        query.setSingleLine(true); query.setHint("Ex.: Guarda, Castelo Branco, Madrid");
-        new AlertDialog.Builder(this).setTitle("Destino por localidade")
-            .setMessage("Pesquisa offline GeoNames (CC BY 4.0). Não procura moradas completas.")
-            .setView(query).setNegativeButton("Cancelar",null)
-            .setPositiveButton("Pesquisar",(dialog,which)->showDestinations(query.getText().toString())).show();
+    private boolean canChooseMapPoint(){
+        return foreground&&!miniMap&&!tracking&&!selectReportPin&&favoritePin<0&&map!=null;
     }
-    private void showDestinations(String query){
-        if(!selecting||origin==null)return;
-        String term=searchTerm(query).trim();
-        if(term.length()<2){routingStatus.setText("Escreve pelo menos duas letras ou toca no destino no mapa.");return;}
-        ArrayList<String> labels=new ArrayList<>();
-        ArrayList<LatLng> places=new ArrayList<>();
+    private void heldMapPoint(float x,float y){
+        if(!canChooseMapPoint())return;
+        LatLng latLng=map.getProjection().fromScreenLocation(new PointF(x,y));
+        SearchPoint point=SearchPoint.of(latLng.getLatitude(),latLng.getLongitude());
+        if(point==null){voiceToast("Seleciona um ponto em Portugal ou Espanha peninsular.");return;}
+        selectMapPoint(point,null,false);
+    }
+    private ImageButton searchFab(){
+        ImageButton button=new ImageButton(this);
+        button.setContentDescription(incidentEnglish()?"Search for an address or coordinates":"Pesquisar morada ou coordenadas");
+        button.setPadding(dp(13),dp(13),dp(13),dp(13));
+        button.setElevation(dp(4));
+        GradientDrawable fill=new GradientDrawable();fill.setColor(0xe60e2233);fill.setShape(GradientDrawable.OVAL);
+        fill.setStroke(dp(1),0xaaFFFFFF);
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x44FFFFFF),fill,null));
+        Bitmap bitmap=Bitmap.createBitmap(48,48,Bitmap.Config.ARGB_8888);
+        Canvas canvas=new Canvas(bitmap);Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(Color.WHITE);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(4.5f);paint.setStrokeCap(Paint.Cap.ROUND);
+        canvas.drawCircle(20,19,11,paint);canvas.drawLine(28,27,40,39,paint);
+        button.setImageBitmap(bitmap);button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        button.setOnClickListener(v->openAddressSearch());return button;
+    }
+    private void openAddressSearch(){
+        if(!canChooseMapPoint()){voiceToast("Pausa a navegação antes de pesquisar.");return;}
+        boolean en=incidentEnglish();
+        final EditText query=new EditText(this);
+        query.setSingleLine(true);query.setHint(en?"Address or 39.7000, -7.1000":"Morada ou 39.7000, -7.1000");
+        query.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(120)});
+        AlertDialog form=new AlertDialog.Builder(this).setTitle(en?"Find a place":"Pesquisar no mapa")
+            .setMessage(en?"Coordinates and place names are checked on your phone. Address lookup sends only the typed text.":"Coordenadas e localidades são pesquisadas no telemóvel. A pesquisa de moradas envia só o texto que escreves.")
+            .setView(query).setNegativeButton(en?"Cancel":"Cancelar",null)
+            .setNeutralButton(en?"Map centre":"Centro do mapa",(d,w)->{
+                if(!canChooseMapPoint())return;
+                LatLng centre=map.getCameraPosition().target;
+                SearchPoint point=centre==null?null:SearchPoint.of(centre.getLatitude(),centre.getLongitude());
+                if(point!=null)selectMapPoint(point,null,false);else voiceToast(en?"Centre the map in mainland Portugal or Spain.":"Centra o mapa em Portugal ou Espanha peninsular.");
+            })
+            .setPositiveButton(en?"Search":"Pesquisar",(d,w)->addressLookup(query.getText().toString())).create();
+        query.setOnEditorActionListener((v,id,event)->{
+            if(id!=android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH)return false;
+            form.dismiss();addressLookup(query.getText().toString());return true;
+        });
+        query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        form.show();
+    }
+    private void addressLookup(String value){
+        if(!canChooseMapPoint())return;
+        boolean en=incidentEnglish();
+        String query=IncidentCatalog.cleanText(value,120);
+        SearchPoint coordinates=SearchPoint.coordinates(query);
+        if(coordinates!=null){selectMapPoint(coordinates,null,true);return;}
+        if(SearchPoint.looksLikeCoordinates(query)){
+            voiceToast(en?"Coordinates outside mainland Portugal or Spain.":"Coordenadas fora de Portugal ou Espanha peninsular.");return;
+        }
+        if(query.length()<3){voiceToast(en?"Enter at least three characters.":"Escreve pelo menos três caracteres.");return;}
+        searchAddressResults(query,en);
+    }
+    private void selectMapPoint(SearchPoint p,String name,boolean moveMap){
+        if(!canChooseMapPoint())return;
+        selectedSearchPoint=p;selectedSearchLabel=name;
+        map.getStyle(this::drawSearchPin);
+        if(moveMap)center(p.lat,p.lon,Math.max(14.5,map.getCameraPosition().zoom));
+        showMapPoint(p,name);
+    }
+    private void drawSearchPin(Style style){
+        FeatureCollection data=selectedSearchPoint==null?FeatureCollection.fromFeatures(new Feature[0]):
+            FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(selectedSearchPoint.lon,selectedSearchPoint.lat)));
+        GeoJsonSource source=style.getSourceAs(MAP_SEARCH_PIN);
+        if(source!=null){source.setGeoJson(data);return;}
+        style.addSource(new GeoJsonSource(MAP_SEARCH_PIN,data));
+        CircleLayer marker=new CircleLayer(MAP_SEARCH_PIN,MAP_SEARCH_PIN)
+            .withProperties(circleColor("#172E46"),circleRadius(8f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(3f));
+        style.addLayer(marker);
+    }
+    private boolean showSearchPin(LatLng selected){
+        if(!canChooseMapPoint()||selectedSearchPoint==null)return false;
+        PointF p=map.getProjection().toScreenLocation(selected);
+        if(map.queryRenderedFeatures(new RectF(p.x-dp(12),p.y-dp(12),p.x+dp(12),p.y+dp(12)),MAP_SEARCH_PIN).isEmpty())return false;
+        showMapPoint(selectedSearchPoint,selectedSearchLabel);return true;
+    }
+    private void showMapPoint(SearchPoint p,String name){
+        if(!canChooseMapPoint())return;
+        boolean en=incidentEnglish();
+        String title=name==null?(en?"Point on the map":"Ponto no mapa"):name;
+        String[] options=en?new String[]{"Navigate from my GPS position","Set as route start","Set as route destination","Save to favourites","Copy coordinates","Remove pin"}:
+            new String[]{"Navegar a partir do meu GPS","Definir como partida","Definir como destino","Guardar nos favoritos","Copiar coordenadas","Retirar marcador"};
+        new AlertDialog.Builder(this).setTitle(title+"\n"+p.formatted()).setItems(options,(dialog,i)->{
+            if(!canChooseMapPoint())return;
+            LatLng position=new LatLng(p.lat,p.lon);
+            switch(i){
+                case 0: chooseRoute(position);break;
+                case 1: manualRoutePoint(position,true);break;
+                case 2: manualRoutePoint(position,false);break;
+                case 3: saveMapPoint(p,name,en);break;
+                case 4:
+                    android.content.ClipboardManager copy=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                    android.content.ClipData clip=android.content.ClipData.newPlainText(en?"Coordinates":"Coordenadas",p.formatted());
+                    if(Build.VERSION.SDK_INT>=33){
+                        android.os.PersistableBundle privateClip=new android.os.PersistableBundle();
+                        privateClip.putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE,true);
+                        clip.getDescription().setExtras(privateClip);
+                    }
+                    if(copy!=null){copy.setPrimaryClip(clip);voiceToast(en?"Coordinates copied":"Coordenadas copiadas");}
+                    break;
+                case 5: selectedSearchPoint=null; selectedSearchLabel=null;map.getStyle(this::drawSearchPin);break;
+            }
+        }).setNegativeButton(en?"Close":"Fechar",null).show();
+    }
+    private void manualRoutePoint(LatLng p,boolean start){
+        if(!canChooseMapPoint()||!RouteService.isValidBase(BuildConfig.ROUTING_BASE))return;
+        if(!start&&selecting&&origin!=null){mapClick(p);return;}
+        if(start&&selecting&&origin==null&&favoriteTarget!=null){mapClick(p);return;}
+        clearRoute();
+        selecting=true;routeControls.setVisibility(View.VISIBLE);
+        if(start){
+            mapClick(p);
+        }else{
+            favoriteTarget=p;destinationControls.setVisibility(View.GONE);
+            routingStatus.setText(incidentEnglish()?"Tap the map to set the starting point.":"Toca no mapa para marcar o ponto de partida.");
+        }
+    }
+    private void saveMapPoint(SearchPoint p,String name,boolean en){
+        if(!canChooseMapPoint())return;
+        String[] slots=new String[FavoriteBook.CAPACITY];
+        for(int i=0;i<slots.length;i++){
+            FavoriteBook.Place old=favorites.get(i);
+            String base=en?(i==0?"Home":i==1?"Work":"Place "+(i-1)):FavoriteBook.slotLabel(i);
+            slots[i]=old==null?base:base+" · "+old.name;
+        }
+        new AlertDialog.Builder(this).setTitle(en?"Save point on this phone":"Guardar ponto neste telemóvel")
+            .setItems(slots,(dialog,slot)->{
+                FavoriteBook.Place old=favorites.get(slot);
+                Runnable save=()->{
+                    if(!canChooseMapPoint())return;
+                    String label=old==null?(slot<2||name==null||name.length()>40?slots[slot]:name):old.name;
+                    if(favorites.put(slot,label,p.lon,p.lat)){
+                        saveFavorite(slot);selectedSearchPoint=null;selectedSearchLabel=null;map.getStyle(this::drawSearchPin);
+                        voiceToast(en?"Favourite saved":"Favorito guardado");
+                    }
+                };
+                if(old==null)save.run();
+                else new AlertDialog.Builder(this).setTitle(en?"Replace this favourite's location?":"Substituir o ponto deste favorito?")
+                    .setMessage(old.name).setNegativeButton(en?"Cancel":"Cancelar",null)
+                    .setPositiveButton(en?"Replace":"Substituir",(d,w)->save.run()).show();
+            }).setNegativeButton(en?"Cancel":"Cancelar",null).show();
+    }
+
+    private void searchAddressResults(String query,boolean en){
+        ArrayList<LocalitySearch.Hit> offline=readLocalities(query);
+        if(offline.isEmpty()){requestAddress(query,en);return;}
+        showAddressChoices(offline,en,en?"Places · GeoNames (offline)":"Localidades · GeoNames (offline)",query);
+    }
+    private void requestAddress(String query,boolean en){
+        if(!canChooseMapPoint())return;
+        if(!RouteService.isValidBase(BuildConfig.ROUTING_BASE)){
+            voiceToast(en?"Address lookup unavailable. Try coordinates or the map.":"Pesquisa de moradas indisponível. Tenta coordenadas ou o mapa.");return;
+        }
+        final int request=++addressGeneration;
+        final AlertDialog progress=new AlertDialog.Builder(this).setTitle(en?"Looking up the address":"A procurar morada")
+            .setMessage(en?"Searching with TomTom via IGNISPYRO.":"Pesquisa TomTom através do IGNISPYRO.")
+            .setNegativeButton(en?"Cancel":"Cancelar",(d,w)->++addressGeneration).create();
+        progress.setOnCancelListener(d->++addressGeneration);
+        progress.show();
+        addressIo.submit(()->{
+            try{
+                ArrayList<LocalitySearch.Hit> hits=AddressService.fetch(BuildConfig.ROUTING_BASE,query,en);
+                runOnUiThread(()->{
+                    progress.dismiss();
+                    if(request!=addressGeneration||isDestroyed()||!canChooseMapPoint())return;
+                    if(hits.isEmpty())voiceToast(en?"No matching address. Try including the town or postcode.":"Morada não encontrada. Experimenta incluir a localidade ou o código postal.");
+                    else showAddressChoices(hits,en,en?"Addresses · TomTom":"Moradas · TomTom",null);
+                });
+            }catch(Exception e){
+                runOnUiThread(()->{
+                    progress.dismiss();
+                    if(request!=addressGeneration||isDestroyed()||!canChooseMapPoint())return;
+                    int status=e instanceof AddressService.Error?((AddressService.Error)e).status:0;
+                    if(status==429)voiceToast(en?"Search limit reached. Try later or use coordinates.":"Limite de pesquisa atingido. Tenta mais tarde ou usa coordenadas.");
+                    else voiceToast(en?"Address lookup unavailable. Try coordinates or the map.":"Pesquisa de moradas indisponível. Tenta coordenadas ou o mapa.");
+                });
+            }
+        });
+    }
+    private ArrayList<LocalitySearch.Hit> readLocalities(String term){
         try(InputStream input=getResources().openRawResource(R.raw.geo_iberia);
             ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
             byte[] buf=new byte[4096];
             for(int n;(n=input.read(buf))!=-1;)bytes.write(buf,0,n);
-            JSONArray rows=new JSONArray(new String(bytes.toByteArray(),StandardCharsets.UTF_8));
-            // Exact names first; preserve the maintained order for matching locality names.
-            for(int pass=0;pass<2&&places.size()<10;pass++)for(int i=0;i<rows.length()&&places.size()<10;i++){
-                JSONArray row=rows.getJSONArray(i);
-                String name=row.getString(0), ascii=row.getString(1), country=row.getString(2);
-                if("PT".equals(country)&&"Lisbon".equals(name))name="Lisboa";
-                double lon=row.getDouble(3),lat=row.getDouble(4);
-                if(!RouteService.inIberia(lon,lat))continue;
-                String first=searchTerm(name), second=searchTerm(ascii);
-                boolean exact=term.equals(first)||term.equals(second);
-                if(pass==0?!exact:exact||(!first.contains(term)&&!second.contains(term)))continue;
-                String label=name+" ("+country+")";
-                if(labels.contains(label))continue;
-                labels.add(label); places.add(new LatLng(lat,lon));
-            }
-        }catch(Exception e){routingStatus.setText("Pesquisa indisponível. Toca no destino no mapa.");return;}
-        if(places.isEmpty()){routingStatus.setText("Localidade não encontrada. Toca no destino no mapa.");return;}
-        new AlertDialog.Builder(this).setTitle("Escolhe o destino")
-            .setItems(labels.toArray(new String[0]),(dialog,index)->mapClick(places.get(index)))
-            .setNegativeButton("Cancelar",null).show();
+            return LocalitySearch.find(new JSONArray(new String(bytes.toByteArray(),StandardCharsets.UTF_8)),term);
+        }catch(Exception e){return new ArrayList<>();}
     }
-    private static String searchTerm(String value){
-        return Normalizer.normalize(value,Normalizer.Form.NFD).replaceAll("\\p{M}+","")
-            .toLowerCase(Locale.ROOT);
+    private void showAddressChoices(ArrayList<LocalitySearch.Hit> hits,boolean en,String caption,String optionalOnlineQuery){
+        if(!canChooseMapPoint())return;
+        String[] labels=new String[hits.size()];
+        for(int i=0;i<hits.size();i++)labels[i]=hits.get(i).label;
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(caption)
+            .setItems(labels,(d,i)->{LocalitySearch.Hit hit=hits.get(i);selectMapPoint(hit.point,hit.label,true);})
+            .setNegativeButton(en?"Cancel":"Cancelar",null);
+        if(optionalOnlineQuery!=null)dialog.setNeutralButton(en?"Online addresses":"Moradas online",(d,i)->requestAddress(optionalOnlineQuery,en));
+        dialog.show();
     }
     private String pointText(String name,LatLng point) {
         return String.format(java.util.Locale.US,"%s %.4f, %.4f",name,point.getLatitude(),point.getLongitude());
@@ -2040,6 +2214,7 @@ public final class DriveActivity extends Activity {
         setMiniMap(inPip);
     }
     private void setMiniMap(boolean enabled){
+        if(mapSearchButton!=null)mapSearchButton.setVisibility(enabled?View.GONE:View.VISIBLE);
         if(miniMap==enabled||chromeRoot==null)return;
         miniMap=enabled;
         if(enabled){
@@ -2169,14 +2344,14 @@ public final class DriveActivity extends Activity {
     }
     @Override public void onStart(){ super.onStart(); mapView.onStart(); }
     @Override public void onResume(){ super.onResume(); foreground=true; if(!mapResumed){mapView.onResume();mapResumed=true;} resumeGpsPermission(); applyFollowCamera(); if(voiceEnabled)ensureSpeech(false); if(!etaOpened){etaOpened=true;if(autoEta)gpsUi.post(()->beginFavoriteEta(true));} if(frpEnabled){gpsUi.removeCallbacks(frpTick);gpsUi.post(frpTick);} if(officialEnabled){gpsUi.removeCallbacks(officialTick);gpsUi.post(officialTick);} gpsUi.removeCallbacks(reportsTick); gpsUi.post(reportsTick); if(showTraffic)gpsUi.post(trafficRefresh); }
-    @Override public void onPause(){ foreground=false; cancelFavoriteEta(); favoritePin=-1;gpsUi.removeCallbacks(favoritePinTimeout); if(Build.VERSION.SDK_INT<26||!isInPictureInPictureMode())pauseVoice(); gpsUi.removeCallbacks(expireReportPin); lastReportLocation=null; gpsUi.removeCallbacks(frpTick); gpsUi.removeCallbacks(officialTick); selectReportPin=false; gpsUi.removeCallbacks(reportsTick); stopFindingOrigin(null); gpsUi.removeCallbacks(trafficRefresh); super.onPause(); }
+    @Override public void onPause(){ foreground=false; ++addressGeneration; mapView.cancelPending(); cancelFavoriteEta(); favoritePin=-1;gpsUi.removeCallbacks(favoritePinTimeout); if(Build.VERSION.SDK_INT<26||!isInPictureInPictureMode())pauseVoice(); gpsUi.removeCallbacks(expireReportPin); lastReportLocation=null; gpsUi.removeCallbacks(frpTick); gpsUi.removeCallbacks(officialTick); selectReportPin=false; gpsUi.removeCallbacks(reportsTick); stopFindingOrigin(null); gpsUi.removeCallbacks(trafficRefresh); super.onPause(); }
     @Override public void onStop(){
         pauseVoice();
         if(tracking)stopFollowing(freeTracking?"Condução livre parada. Toca para retomar.":"Seguimento em pausa. Toca em Iniciar navegação para retomar.");
         if(mapResumed){mapView.onPause();mapResumed=false;}
         mapView.onStop();super.onStop();
     }
-    @Override public void onDestroy(){ ++routeGeneration; routes.shutdownNow(); etaIo.shutdownNow(); communityIo.shutdownNow(); fireIo.shutdownNow(); if(speech!=null){speech.shutdown();speech=null;} mapView.onDestroy(); super.onDestroy(); }
+    @Override public void onDestroy(){ ++routeGeneration; ++addressGeneration; addressIo.shutdownNow(); routes.shutdownNow(); etaIo.shutdownNow(); communityIo.shutdownNow(); fireIo.shutdownNow(); if(speech!=null){speech.shutdown();speech=null;} mapView.onDestroy(); super.onDestroy(); }
     @Override public void onLowMemory(){ super.onLowMemory(); mapView.onLowMemory(); }
     @Override public void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out); mapView.onSaveInstanceState(out); out.putBoolean("hybrid",hybrid); out.putBoolean("showTraffic",showTraffic);
