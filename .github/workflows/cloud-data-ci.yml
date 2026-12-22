@@ -15,8 +15,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: node server/cloud/qa.mjs
-      - run: tar -C server/cloud -czf drive-cloud-worker.tar.gz worker.mjs route-adapter.mjs tomtom-traffic.mjs traffic-map.mjs wrangler.toml README.md qa.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node server/cloud/qa.mjs && node server/cloud/community-qa.mjs
+      - run: tar -C server/cloud -czf drive-cloud-worker.tar.gz worker.mjs route-adapter.mjs tomtom-traffic.mjs traffic-map.mjs wrangler.toml README.md qa.mjs community.mjs community-qa.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: drive-cloud-worker

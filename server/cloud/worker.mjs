@@ -1,3 +1,4 @@
+import {isCommunity,isCommunityInternal,communityEdge,communityData,cleanupCommunity} from './community.mjs';
 import {handleRoute} from './route-adapter.mjs';
 import {createTrafficHandler} from './tomtom-traffic.mjs';
 
@@ -8,13 +9,16 @@ export class DriveQuota {
     this.sql.exec('CREATE TABLE IF NOT EXISTS counter (month TEXT PRIMARY KEY, used INTEGER NOT NULL)');
   }
   async fetch(req){
-    const type=new URL(req.url).pathname.slice(1);
+    const pathname=new URL(req.url).pathname;
+    if(isCommunityInternal(pathname))return communityData(req,this.ctx,this.sql);
+    const type=pathname.slice(1);
     if(req.method!=='POST'||!Object.hasOwn(limits,type)) return serviceError(404);
     const month=new Date().toISOString().slice(0,7);
     this.sql.exec('DELETE FROM counter WHERE month < ?',month);
     const row=[...this.sql.exec('INSERT INTO counter(month,used) VALUES (?,1) ON CONFLICT(month) DO UPDATE SET used=used+1 WHERE used < ? RETURNING used',month,limits[type])][0];
     return serviceError(row?204:429);
   }
+  async alarm(){await cleanupCommunity(this.ctx,this.sql);}
 }
 async function reserve(env,name) {
   const b=env.DRIVE_QUOTA;
@@ -27,6 +31,7 @@ const traffic=createTrafficHandler();
 export function createWorker({fetcher=fetch,cache=()=>globalThis.caches?.default}={}){
  return {async fetch(req,env,ctx){
   const u=new URL(req.url);
+  if(isCommunity(u.pathname))return communityEdge(req,env);
   if(u.pathname!=='/api/route'&&!u.pathname.startsWith('/api/traffic/')) {
    return u.pathname.startsWith('/api/')?serviceError(404):env.ASSETS?.fetch(req)??serviceError(404);
   }
