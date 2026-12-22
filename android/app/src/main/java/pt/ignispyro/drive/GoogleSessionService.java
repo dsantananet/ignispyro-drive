@@ -14,7 +14,9 @@ final class GoogleSessionService {
     static final class Error extends IOException {
         private static final long serialVersionUID=1L;
         final int status;
-        Error(int code){super("Drive sign-in not completed");status=code;}
+        final String reason;
+        Error(int code){this(code,"");}
+        Error(int code,String reason){super("Drive sign-in not completed");status=code;this.reason=reason;}
     }
     static final class Challenge {
         final String id,nonce;
@@ -53,7 +55,7 @@ final class GoogleSessionService {
     static Session exchange(String base,Challenge challenge,String googleIdToken,long now)throws Exception{
         if(challenge==null||!challenge.usable(now)||!GoogleAccountPolicy.idTokenShape(googleIdToken))throw new Error(400);
         JSONObject result=call(base,"POST","session",new JSONObject().put("client","android")
-            .put("challengeId",challenge.id).put("idToken",googleIdToken),null,201);
+            .put("challengeId",challenge.id).put("idToken",googleIdToken),null,200);
         if(!Boolean.TRUE.equals(result.opt("authenticated"))||!"Bearer".equals(result.optString("tokenType")))throw new Error(502);
         return buildSession(result,now);
     }
@@ -72,6 +74,22 @@ final class GoogleSessionService {
         if(value.doubleValue()!=time||time<=now||time-now>max)throw new Error(502);
         return time;
     }
+    private static String safeReason(HttpURLConnection conn){
+        try(InputStream in=conn.getErrorStream();ByteArrayOutputStream data=new ByteArrayOutputStream()){
+            if(in==null)return "";
+            byte[] buf=new byte[128];
+            for(int count;(count=in.read(buf))!=-1;){
+                if(data.size()+count>512)return "";
+                data.write(buf,0,count);
+            }
+            String label=new JSONObject(new String(data.toByteArray(),StandardCharsets.UTF_8)).optString("error");
+            switch(label){
+                case "not_available":case "origin":case "client":case "invalid_request":case "rate_limit":
+                case "challenge_expired":case "invalid_google_credential":case "unavailable":return label;
+                default:return "";
+            }
+        }catch(Exception ignored){return "";}
+    }
     private static JSONObject call(String base,String verb,String path,JSONObject body,String token,int expected)throws Exception{
         if(!GoogleAccountPolicy.firstParty(base))throw new Error(503);
         if(token!=null&&!GoogleAccountPolicy.driveToken(token))throw new Error(401);
@@ -80,7 +98,6 @@ final class GoogleSessionService {
         conn.setConnectTimeout(5000);conn.setReadTimeout(6000);conn.setInstanceFollowRedirects(false);
         conn.setRequestMethod(verb);conn.setUseCaches(false);
         conn.setRequestProperty("Accept","application/json");
-        conn.setRequestProperty("Origin",origin);
         if(token!=null)conn.setRequestProperty("Authorization","Bearer "+token);
         try{
             if(body!=null){
@@ -92,7 +109,7 @@ final class GoogleSessionService {
                 finally{java.util.Arrays.fill(bytes,(byte)0);}
             }
             int code=conn.getResponseCode();
-            if(code!=expected)throw new Error(code);
+            if(code!=expected)throw new Error(code, safeReason(conn));
             try(InputStream input=conn.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 int size=0;byte[] chunk=new byte[512];
                 for(int n;(n=input.read(chunk))!=-1;){

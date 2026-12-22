@@ -24,7 +24,7 @@ android {
         buildConfigField 'String', 'DRIVE_GOOGLE_QA_ORIGIN', JsonOutput.toJson(googleQa ? 'https://drive-qa.ignispyro.pt' : '')
         // QA remains code 22 so the same-signed stable app can be restored in place.
         versionCode 22
-        versionName (googleQa ? '0.3.18-qa.1' : '0.3.17-beta.1')
+        versionName (googleQa ? '0.3.18-qa.2' : '0.3.17-beta.1')
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

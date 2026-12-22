@@ -83,6 +83,15 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
             "Could not sign in. Sync may not have been enabled yet; device favourites stay local.");return;}
         options();
     }
+    @Override public void failed(boolean cancelled,String code){
+        if(closed)return;
+        restoring=false;busy=false;epoch=0;reviewed=null;merge=null;
+        if(!usable())return;
+        if(cancelled){note("Início de sessão cancelado; os favoritos continuam locais.","Sign-in cancelled; favourites stay local.");return;}
+        new AlertDialog.Builder(activity).setTitle(tr("Início de sessão QA não concluído","QA sign-in not completed"))
+            .setMessage(tr("Código técnico (sem dados pessoais): ","Technical code (no personal data): ")+code)
+            .setPositiveButton(tr("Fechar","Close"),null).show();
+    }
     @Override public void signedOut(boolean confirmed){
         if(closed)return;
         busy=false;

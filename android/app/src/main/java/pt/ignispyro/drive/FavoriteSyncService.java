@@ -67,7 +67,6 @@ final class FavoriteSyncService {
         conn.setRequestMethod(method);conn.setUseCaches(false);
         conn.setRequestProperty("Authorization","Bearer "+token);
         conn.setRequestProperty("Accept","application/json");
-        conn.setRequestProperty("Origin",origin);
         try{
             if(data!=null){
                 byte[] payload=data.toString().getBytes(StandardCharsets.UTF_8);

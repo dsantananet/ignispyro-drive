@@ -13,6 +13,7 @@ final class GoogleAccountController implements AutoCloseable {
     interface Ui {
         void signedIn(long sessionEpoch);
         void localOnly(boolean cancelled);
+        void failed(boolean cancelled,String code);
         void signedOut(boolean remoteConfirmed);
     }
     private final GoogleCredentialAdapter credential;
@@ -42,36 +43,54 @@ final class GoogleAccountController implements AutoCloseable {
         var prior=session;
         long stamp=invalidate();
         io.execute(()->{
+            if(!current(stamp))return;
+            var displaced=prior!=null?prior:readSavedSession();
+            try{vault.clear();}catch(Exception failure){reportFailure(stamp,ui,false,GoogleQaDiagnostic.vault(failure));return;}
+            if(displaced!=null)revokeDiscarded(displaced);
+            if(!current(stamp))return;
             try{
-                if(!current(stamp))return;
-                var displaced=prior!=null?prior:readSavedSession();
-                vault.clear();
-                if(displaced!=null)revokeDiscarded(displaced);
-                if(!current(stamp))return;
                 var challenge=GoogleSessionService.challenge(origin(),BuildConfig.DRIVE_GOOGLE_WEB_CLIENT_ID,now());
                 main.post(()->{if(current(stamp))openPicker(challenge,stamp,ui);});
-            }catch(Exception unused){main.post(()->{if(current(stamp))ui.localOnly(false);});}
+            }catch(Exception failure){reportFailure(stamp,ui,false,GoogleQaDiagnostic.http("challenge",failure));}
+        });
+    }
+    private void reportFailure(long stamp,Ui ui,boolean cancelled,String code){
+        main.post(()->{
+            if(!current(stamp))return;
+            // Code comes only from the fixed diagnostic labels, never Throwable.getMessage or a provider payload.
+            if(BuildConfig.DRIVE_GOOGLE_QA)android.util.Log.i("IgnisDriveAuthQA",code);
+            ui.failed(cancelled,code);
         });
     }
     private void openPicker(GoogleSessionService.Challenge challenge,long stamp,Ui ui){
-        if(!challenge.usable(now())){ui.localOnly(false);return;}
-        picker=credential.obtain(challenge.nonce,new GoogleCredentialAdapter.Callback(){
-            @Override public void unavailable(boolean cancelled){
-                if(current(stamp))ui.localOnly(cancelled);
-            }
-            @Override public void obtained(String idToken){
-                if(!current(stamp))return;
-                io.execute(()->{
-                    try{
-                        var authenticated=GoogleSessionService.exchange(origin(),challenge,idToken,now());
+        if(!challenge.usable(now())){
+            reportFailure(stamp,ui,false,GoogleQaDiagnostic.credential("expired"));return;
+        }
+        try{
+            picker=credential.obtain(challenge.nonce,new GoogleCredentialAdapter.Callback(){
+                @Override public void unavailable(boolean cancelled,String code){
+                    reportFailure(stamp,ui,cancelled,code);
+                }
+                @Override public void obtained(String idToken){
+                    if(!current(stamp))return;
+                    io.execute(()->{
+                        GoogleSessionService.Session authenticated;
+                        try{
+                            authenticated=GoogleSessionService.exchange(origin(),challenge,idToken,now());
+                        }catch(Exception failure){reportFailure(stamp,ui,false,GoogleQaDiagnostic.http("exchange",failure));return;}
                         if(!current(stamp)){revokeDiscarded(authenticated);return;}
-                        byte[] sealed=authenticated.privateEnvelope();
-                        try{vault.save(sealed);}finally{Arrays.fill(sealed,(byte)0);}
+                        try{
+                            byte[] sealed=authenticated.privateEnvelope();
+                            try{vault.save(sealed);}finally{Arrays.fill(sealed,(byte)0);}
+                        }catch(Exception failure){
+                            reportFailure(stamp,ui,false,GoogleQaDiagnostic.vault(failure));
+                            revokeDiscarded(authenticated);return;
+                        }
                         main.post(()->{if(current(stamp)){session=authenticated;ui.signedIn(stamp);}});
-                    }catch(Exception unused){main.post(()->{if(current(stamp))ui.localOnly(false);});}
-                });
-            }
-        });
+                    });
+                }
+            });
+        }catch(RuntimeException failure){reportFailure(stamp,ui,false,GoogleQaDiagnostic.credential("startup"));}
     }
     /** Optional existing Drive session only, when the person explicitly opens the account action. */
     void restore(Ui ui){

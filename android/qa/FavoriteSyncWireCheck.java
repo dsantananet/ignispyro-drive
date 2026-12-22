@@ -42,7 +42,7 @@ public final class FavoriteSyncWireCheck {
         var empty=FavoriteSyncService.read(BASE,TOKEN,true);
         test(empty.revision==0&&empty.book().places().isEmpty(),"empty valid cloud book");
         test(call.getURL().toString().equals(BASE+"/api/favorites")&&call.getRequestMethod().equals("GET")&&call.sent.size()==0,"no account selector");
-        test(call.getRequestProperty("Authorization").equals("Bearer "+TOKEN)&&!call.getInstanceFollowRedirects()&&call.disconnected,"bearer limited to origin");
+        test(call.getRequestProperty("Authorization").equals("Bearer "+TOKEN)&&!call.getInstanceFollowRedirects()&&call.disconnected&&call.getRequestProperty("Origin")==null,"bearer limited to native QA origin");
         FavoriteBook local=new FavoriteBook(); local.put(0,"Fixture claimed home",-8.1,39.2);
         try{FavoriteSyncService.write(BASE,TOKEN,0,local,false);throw new AssertionError("implicit uploads");}
         catch(FavoriteSyncService.Failure e){test(e.status==412,"no write without explicit consent");}

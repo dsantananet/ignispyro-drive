@@ -20,7 +20,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
 final class GoogleCredentialAdapter {
     interface Callback{
         void obtained(String firstPartyExchangeOnly);
-        void unavailable(boolean cancelled);
+        void unavailable(boolean cancelled,String code);
     }
     private final Activity activity;
     private final CredentialManager manager;
@@ -32,7 +32,7 @@ final class GoogleCredentialAdapter {
     CancellationSignal obtain(String challengeNonce,Callback listener){
         CancellationSignal signal=new CancellationSignal();
         if(!configured()||!GoogleAccountPolicy.challengeValue(challengeNonce)||activity.isFinishing()||activity.isDestroyed()){
-            listener.unavailable(false);return signal;
+            listener.unavailable(false,GoogleQaDiagnostic.credential("startup"));return signal;
         }
         GetSignInWithGoogleOption onlyGoogle=new GetSignInWithGoogleOption.Builder(BuildConfig.DRIVE_GOOGLE_WEB_CLIENT_ID)
             .setNonce(challengeNonce).build();
@@ -44,16 +44,16 @@ final class GoogleCredentialAdapter {
                     Credential credential=response.getCredential();
                     if(!(credential instanceof CustomCredential)||
                         !GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(credential.getType())){
-                        listener.unavailable(false);return;
+                        listener.unavailable(false,GoogleQaDiagnostic.credential("unexpected_type"));return;
                     }
                     final String idToken;
                     try { idToken=GoogleIdTokenCredential.createFrom(credential.getData()).getIdToken(); }
-                    catch(Exception unused){listener.unavailable(false);return;}
-                    if(!GoogleAccountPolicy.idTokenShape(idToken)){listener.unavailable(false);return;}
+                    catch(Exception unused){listener.unavailable(false,GoogleQaDiagnostic.credential("parse"));return;}
+                    if(!GoogleAccountPolicy.idTokenShape(idToken)){listener.unavailable(false,GoogleQaDiagnostic.credential("shape"));return;}
                     listener.obtained(idToken);
                 }
                 @Override public void onError(GetCredentialException error){
-                    if(!signal.isCanceled())listener.unavailable(error instanceof GetCredentialCancellationException);
+                    if(!signal.isCanceled())listener.unavailable(error instanceof GetCredentialCancellationException,GoogleQaDiagnostic.credential(error.getClass().getSimpleName()));
                 }
             });
         return signal;

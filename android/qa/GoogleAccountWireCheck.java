@@ -28,6 +28,7 @@ public final class GoogleAccountWireCheck {
         public Certificate[] getLocalCertificates(){return null;}
         public Certificate[] getServerCertificates(){return null;}
         public int getResponseCode(){return status;}
+        public InputStream getErrorStream(){return getInputStream();}
         public InputStream getInputStream(){return new ByteArrayInputStream(wire.getBytes(StandardCharsets.UTF_8));}
         public OutputStream getOutputStream(){return sent;}
     }
@@ -48,16 +49,29 @@ public final class GoogleAccountWireCheck {
         yes(NONCE.equals(challenge.nonce)&&challenge.usable(NOW)&&!challenge.usable(NOW+300),"server nonce and bounded deadline");
         yes(request().length()==1&&request().getString("client").equals("android")&&call.getURL().getPath().endsWith("/challenge"),"challenge carries client kind only");
         yes(!call.getInstanceFollowRedirects()&&call.disconnected,"no redirect or leaked connection");
+        yes(call.getRequestProperty("Origin")==null,"native challenge does not set browser Origin");
         final int before=calls;
         try{GoogleSessionService.exchange(BASE,challenge,GOOGLE_TOKEN,NOW+301);throw new AssertionError("expired challenge sent");}
         catch(GoogleSessionService.Error e){yes(e.status==400&&calls==before,"no exchange after nonce expiry");}
         try{GoogleSessionService.exchange(BASE,challenge,"malformed",NOW);throw new AssertionError("malformed token sent");}
         catch(GoogleSessionService.Error e){yes(e.status==400&&calls==before,"shape guard, not authentication");}
-        wire=accepted(ONE,NOW+1800);
+        status=200;wire=accepted(ONE,NOW+1800);
         var a=GoogleSessionService.exchange(BASE,challenge,GOOGLE_TOKEN,NOW);
         JSONObject request=request();
         yes(request.length()==3&&request.getString("challengeId").equals(ID)&&request.getString("idToken").equals(GOOGLE_TOKEN)&&request.getString("client").equals("android"),"ID token sent only to exchange");
         yes(a.usable(NOW)&&!a.usable(NOW+1800)&&a.token.equals(ONE),"short real relying-party token required");
+        yes(call.getRequestProperty("Origin")==null,"native session does not set browser Origin");
+        status=201;
+        try{GoogleSessionService.exchange(BASE,challenge,GOOGLE_TOKEN,NOW);throw new AssertionError("incorrect success");}
+        catch(GoogleSessionService.Error e){yes(e.status==201,"only exact session success status accepted");}
+        status=401;wire="{\"error\":\"invalid_google_credential\"}";
+        try{GoogleSessionService.exchange(BASE,challenge,GOOGLE_TOKEN,NOW);throw new AssertionError("credential rejected");}
+        catch(GoogleSessionService.Error e){yes(GoogleQaDiagnostic.http("exchange",e).equals("exchange.http_401.invalid_google_credential"),"allowlisted worker reason");}
+        wire="{\"error\":\"raw unexpected provider payload\"}";
+        try{GoogleSessionService.exchange(BASE,challenge,GOOGLE_TOKEN,NOW);throw new AssertionError("credential rejected");}
+        catch(GoogleSessionService.Error e){yes(GoogleQaDiagnostic.http("exchange",e).equals("exchange.http_401"),"drop unknown reason");}
+        yes(GoogleQaDiagnostic.credential("unexpected private text").equals("credential.other"),"drop unknown credential class");
+        status=200;
         byte[] envelope=a.privateEnvelope();
         JSONObject privateData=new JSONObject(new String(envelope,StandardCharsets.UTF_8));
         yes(privateData.length()==2&&!privateData.has("idToken")&&!privateData.has("accountId")&&privateData.getString("accessToken").equals(ONE),"vault payload excludes Google token and account");
