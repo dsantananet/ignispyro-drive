@@ -84,6 +84,7 @@ public final class DriveActivity extends Activity {
     private boolean hybrid;
     private boolean styleReady;
     private static final String TRAFFIC_ID="ignispyro-traffic";
+    private static final String INCIDENT_ID="ignispyro-incidents";
     private boolean showTraffic;
     private Button trafficButton;
     private TextView trafficStatus;
@@ -148,7 +149,7 @@ public final class DriveActivity extends Activity {
         trafficButton.setEnabled(false);
         trafficStatus=new TextView(this);
         trafficStatus.setTextSize(12);
-        trafficStatus.setText("Trânsito desligado • Incidentes sem feed");
+        trafficStatus.setText("Trânsito desligado");
         trafficStatus.setPadding(dp(6),0,dp(9),0);
         trafficControls.addView(trafficStatus,new LinearLayout.LayoutParams(0,-2,3f));
         root.addView(trafficControls);
@@ -184,7 +185,7 @@ public final class DriveActivity extends Activity {
             if (saved == null) center(40.0,-5.0,5.0);
             map.setStyle(new Style.Builder().fromUri(STREET_STYLE), style -> { addOrthophotos(style); drawRoute(style); drawPosition(style);
                 trafficButton.setEnabled(RouteService.isValidBase(BuildConfig.ROUTING_BASE));
-                if(!trafficButton.isEnabled()) trafficStatus.setText("Trânsito indisponível • Incidentes sem feed");
+                if(!trafficButton.isEnabled()) trafficStatus.setText("Trânsito indisponível");
             });
         });
     }
@@ -273,12 +274,28 @@ public final class DriveActivity extends Activity {
                     }
                 }
                 if(anchor==null)style.addLayer(lines); else style.addLayerBelow(lines,anchor);
+                TileSet incidentTiles=new TileSet("2.2.0",BuildConfig.ROUTING_BASE.replaceAll("/+$","")+
+                    "/api/traffic/incidents/{z}/{x}/{y}.pbf");
+                incidentTiles.setMinZoom(7f); incidentTiles.setMaxZoom(17f);
+                incidentTiles.setAttribution("© TomTom Traffic");
+                style.addSource(new VectorSource(INCIDENT_ID,incidentTiles));
+                LineLayer incidents=new LineLayer(INCIDENT_ID+"-lines",INCIDENT_ID)
+                    .withSourceLayer("Traffic incident flow")
+                    .withProperties(lineColor("#943DB6"),lineWidth(2f),lineDasharray(new Float[]{2f,2f}));
+                CircleLayer points=new CircleLayer(INCIDENT_ID+"-points",INCIDENT_ID)
+                    .withSourceLayer("Traffic incident points").withProperties(circleColor("#943DB6"),
+                        circleRadius(5.5f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(1.5f));
+                if(anchor==null){ style.addLayer(incidents); style.addLayer(points); }
+                else{ style.addLayerBelow(incidents,anchor); style.addLayerBelow(points,anchor); }
             } else {
                 if(style.getLayer(TRAFFIC_ID)!=null)style.removeLayer(TRAFFIC_ID);
                 if(style.getSource(TRAFFIC_ID)!=null)style.removeSource(TRAFFIC_ID);
+                if(style.getLayer(INCIDENT_ID+"-lines")!=null)style.removeLayer(INCIDENT_ID+"-lines");
+                if(style.getLayer(INCIDENT_ID+"-points")!=null)style.removeLayer(INCIDENT_ID+"-points");
+                if(style.getSource(INCIDENT_ID)!=null)style.removeSource(INCIDENT_ID);
             }
-            trafficStatus.setText(showTraffic?"A verificar trânsito • Incidentes sem feed":
-                "Trânsito desligado • Incidentes sem feed");
+            trafficStatus.setText(showTraffic?"A verificar trânsito":
+                "Trânsito desligado");
             gpsUi.removeCallbacks(trafficRefresh);
             if(showTraffic)gpsUi.postDelayed(trafficRefresh,700);
         });
@@ -286,7 +303,7 @@ public final class DriveActivity extends Activity {
     private void updateTrafficStatus(){
         if(map==null||mapView.getWidth()<=0||mapView.getHeight()<=0)return;
         if(map.getCameraPosition().zoom<7.0){
-            trafficStatus.setText("Aproxima o mapa para ver trânsito • Incidentes sem feed");
+            trafficStatus.setText("Aproxima o mapa para ver trânsito");
             return;
         }
         try {
@@ -302,10 +319,12 @@ public final class DriveActivity extends Activity {
                 }
                 if(usable)break;
             }
-            trafficStatus.setText(usable?"TomTom: troços com dados • Incidentes sem feed":
-                "Trânsito sem dados ou indisponível nesta vista • Incidentes sem feed");
+            boolean incidents=!map.queryRenderedFeatures(new RectF(0,0,mapView.getWidth(),mapView.getHeight()),
+                INCIDENT_ID+"-lines",INCIDENT_ID+"-points").isEmpty();
+            trafficStatus.setText((usable?"TomTom: troços com dados":"Fluxo sem dados nesta vista")+
+                (incidents?" • Incidentes assinalados a roxo":" • Incidentes sem dados ou indisponíveis"));
         } catch(RuntimeException ignored){
-            trafficStatus.setText("Trânsito indisponível • Incidentes sem feed");
+            trafficStatus.setText("Trânsito indisponível");
         }
     }
     private void chooseRoute() {

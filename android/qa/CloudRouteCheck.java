@@ -35,6 +35,16 @@ final class CloudRouteCheck {
             @Override protected URLConnection openConnection(URL u){return last=new Fake(u);}
         });
         String sample="{\"code\":\"Ok\",\"routes\":[{\"distance\":610000,\"duration\":21000,\"geometry\":{\"type\":\"LineString\",\"coordinates\":[[-9.14,38.72],[-3.70,40.41]]},\"legs\":[{\"steps\":[{\"maneuver\":{\"type\":\"depart\",\"location\":[-9.14,38.72]}}]}]}]}";
+        JSONObject fixtures=new JSONObject(sample);
+        JSONObject merge=fixtures.getJSONArray("routes").getJSONObject(0).getJSONArray("legs")
+            .getJSONObject(0).getJSONArray("steps").getJSONObject(0);
+        merge.getJSONObject("maneuver").put("type","merge").put("modifier","left");
+        merge.put("instruction","  Entra na via mais à esquerda.  ");
+        if(!"1. Entra na via mais à esquerda.".equals(RouteService.parse(fixtures).steps.get(0)))throw new AssertionError("PT instructions");
+        merge.put("instruction","<b>Instrução com HTML</b>");
+        if(!"1. Entra na via à esquerda".equals(RouteService.parse(fixtures).steps.get(0)))throw new AssertionError("non-plain fallback");
+        merge.put("instruction","x".repeat(220));
+        if(RouteService.parse(fixtures).steps.get(0).length()!=203)throw new AssertionError("length bound");
         if(fetch(200,sample).distance!=610000)throw new AssertionError("distance");
         if(!"/api/route".equals(last.getURL().getPath()) || !"POST".equals(last.getRequestMethod()) ||
             !"https://drive.example".equals(last.getRequestProperty("Origin")) ||

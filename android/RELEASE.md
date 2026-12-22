@@ -2,7 +2,7 @@
 
 The debug CI artifact is a test build, not a released APK. Set `-PdriveRoutingBase=https://drive.ignispyro.pt` only after confirming the approved public Drive origin; enter the origin only, with no path or secret. Release preflight validates configuration shape, not live service availability.
 
-The client uses `POST /api/route` (OSRM-shaped result), and opt-in vector flow on `/api/traffic/flow/{z}/{x}/{y}.pbf`. The app never sends GPS fixes to routing. The start and end selected for a route do go to the server. No-flow or missing-feed never means free-flow traffic. Traffic incidents are not enabled: reserve `/api/traffic/incidents/{z}/{x}/{y}.pbf` only when the Worker offers a tested, licensed incident feed. OSRM duration does not incorporate live traffic.
+The client uses `POST /api/route` (OSRM-shaped result), and opt-in vector flow on `/api/traffic/flow/{z}/{x}/{y}.pbf`. The app never sends GPS fixes to routing. The start and end selected for a route do go to the server. No-flow or missing-feed never means free-flow traffic. Android can display optional traffic incidents on `/api/traffic/incidents/{z}/{x}/{y}.pbf`; violet lines and markers indicate rendered incidents. Verify the approved feed on the deployed Worker before claiming live coverage. Empty or unavailable data does not establish that there are no incidents. OSRM duration does not incorporate live traffic.
 
 ## Publication checklist
 - Test native cross-border route, missing/429 responses, location permissions, GPS foreground and route retention across basemaps.

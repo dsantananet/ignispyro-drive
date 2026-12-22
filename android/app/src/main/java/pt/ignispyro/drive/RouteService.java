@@ -113,13 +113,29 @@ final class RouteService {
                 String type=maneuver.optString("type"), mod=maneuver.optString("modifier");
                 String name=entry.optString("name").trim(), ref=entry.optString("ref").trim();
                 String street=name.isEmpty()?ref:name;
-                String action=label(type,mod,maneuver.optInt("exit"));
+                String provided=plainInstruction(entry.opt("instruction"));
+                String action=provided.isEmpty()?label(type,mod,maneuver.optInt("exit")):provided;
                 steps.add(String.format(Locale.ROOT,"%d. %s%s%s",steps.size()+1,action,
-                    street.isEmpty()?"":" · "+street,
+                    street.isEmpty()||!provided.isEmpty()?"":" · "+street,
                     entry.optDouble("distance",0)>0?" · "+Math.round(entry.optDouble("distance"))+" m":""));
             }
         }
         return new Result(geometry.toString(),distance,duration,steps,path,maneuvers);
+    }
+    private static String plainInstruction(Object raw) {
+        if(!(raw instanceof String))return "";
+        String value=(String)raw;
+        if(value.length()>1000||value.indexOf('<')>=0||value.indexOf('>')>=0)return "";
+        StringBuilder text=new StringBuilder();
+        for(int i=0, count=0;i<value.length()&&count<200;){
+            int cp=value.codePointAt(i); i+=Character.charCount(cp);
+            if(Character.isWhitespace(cp)||Character.isSpaceChar(cp)){
+                if(text.length()>0&&text.charAt(text.length()-1)!=' '){text.append(' '); count++;}
+            }else if(!Character.isISOControl(cp)&&Character.getType(cp)!=Character.FORMAT){
+                text.appendCodePoint(cp); count++;
+            }
+        }
+        return text.toString().trim();
     }
     private static String label(String type,String direction,int exit) {
         switch(type) {
@@ -130,6 +146,7 @@ final class RouteService {
             case "exit roundabout": case "exit rotary": return "Sai da rotunda";
             case "off ramp": return "Usa a saída";
             case "on ramp": return "Entra na via de acesso";
+            case "merge": return direction.contains("left")?"Entra na via à esquerda":direction.contains("right")?"Entra na via à direita":"Entra na via";
             case "fork": return direction.contains("left")?"Mantém-te à esquerda":direction.contains("right")?"Mantém-te à direita":"Segue na bifurcação";
             default:
                 switch(direction) {
