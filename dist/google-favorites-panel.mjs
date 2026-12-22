@@ -1,6 +1,6 @@
 import {createGoogleFavoritesWeb} from './google-favorites-web.mjs';
 const slots=['Casa','Trabalho','Local 1','Local 2','Local 3'];
-export function mountGoogleFavoritesPanel(root,{readLocal,replaceLocal,doc=document,fetcher=fetch,canUse=()=>true,shortcut,onAuth=()=>{},onCloud=()=>{},showOnMap=()=>{}}){
+export function mountGoogleFavoritesPanel(root,{readLocal,replaceLocal,doc=document,fetcher=fetch,canUse=()=>true,shortcut,appearancePanel,onAuth=()=>{},onCloud=()=>{},showOnMap=()=>{}}){
  const ui=createGoogleFavoritesWeb({readLocal,replaceLocal,doc,fetcher});
  function el(tag,text){const item=doc.createElement(tag);if(text)item.textContent=text;return item;}
  let accountSignal=null;
@@ -25,7 +25,7 @@ export function mountGoogleFavoritesPanel(root,{readLocal,replaceLocal,doc=docum
   const r=await ui.logout();if(r.status===200||r.status===401){state(false);accountSignal?.postMessage('changed');status.textContent='Sessão terminada. Favoritos locais preservados.';}
   else status.textContent='Não consegui confirmar o fim da sessão. Tenta novamente.';
  });
- controls.append(compare,logout);
+ controls.append(compare,logout);if(appearancePanel)controls.append(appearancePanel);
  let active=false,markerFlight=0,markerTime=0;
  async function refreshMarkers(){
   if(!active)return;

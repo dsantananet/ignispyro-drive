@@ -2,10 +2,10 @@
   "schema": 1,
   "packageName": "pt.ignispyro.drive",
   "channel": "github-beta",
-  "versionName": "0.3.18-beta.4",
-  "versionCode": 27,
-  "apkUrl": "https://github.com/dsantananet/ignispyro-drive/releases/download/v0.3.18-beta.4/IGNISPYRO-Drive-0.3.18-beta.4.apk",
-  "sha256": "978163F31C75C12C53E04387C640EE476532DDEDF209C2EDFE1831EBD47C20C1",
+  "versionName": "0.3.18-beta.5",
+  "versionCode": 28,
+  "apkUrl": "https://github.com/dsantananet/ignispyro-drive/releases/download/v0.3.18-beta.5/IGNISPYRO-Drive-0.3.18-beta.5.apk",
+  "sha256": "F379461DB03266501B9E12E1C9F5F0812EFED62C019ED93FADC6726A4CEC816B",
   "signerSha256": "32D97B0A08836F388FECBD42DC69A3DB22084115AEB6A218D9D1EDA92F11E9D1",
-  "publishedAt": "2026-12-22T23:05:58Z"
+  "publishedAt": "2026-12-22T23:11:15Z"
 }

@@ -222,3 +222,16 @@ button.community-marker:not(.is-draft){border-radius:8px;background:var(--incide
 .local-poi-marker[data-category=school]{background:#694798}
 .local-poi-marker[data-category=pharmacy]{background:#16643c}
 .local-poi-marker[data-category=water]{background:#1b5b87}
+#account-portrait{display:inline-flex;position:relative;flex:none;width:26px;height:26px}
+#account-portrait>svg{width:26px;height:26px;border-radius:50%}
+#account-portrait .avatar-session-check{display:block;position:absolute;right:-4px;bottom:-3px;width:13px;height:13px;overflow:visible;clip-path:none}
+#account-portrait .avatar-session-check svg{width:13px;height:13px}
+#account-avatar-picker{border-top:1px solid var(--line);margin:.7rem 0 0;padding-top:.45rem}
+#account-avatar-picker summary{font-weight:750;cursor:pointer;min-height:44px;display:list-item;padding:.45rem 0}
+#account-avatar-picker summary:focus-visible{outline:2px solid #c46c13;outline-offset:3px}
+.avatar-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.35rem;margin:.5rem 0}
+.avatar-grid .avatar-choice{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.22rem;padding:.38rem .25rem;min-height:68px;color:#113e2b}
+.avatar-choice svg{width:42px;height:42px;flex:none}
+.avatar-choice span{font-size:.77rem;line-height:1.15;text-align:center;overflow-wrap:anywhere}
+.avatar-choice[aria-pressed=true]{border:2px solid #216846;background:#e1f3e7;padding:calc(.38rem - 1px) calc(.25rem - 1px);text-decoration:underline;text-underline-offset:.14rem}
+@media(max-width:350px){.top-actions .drive-account #account-portrait{position:relative;width:26px;height:26px;overflow:visible;clip-path:none}}

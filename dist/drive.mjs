@@ -1,3 +1,4 @@
+import {createAccountAvatars} from './account-avatars.mjs';
 import {localPOIUI} from './local-pois.mjs';
 import {mountGoogleFavoritesPanel} from './google-favorites-panel.mjs';
 import {createFeedbackUI} from './feedback.mjs';
@@ -78,6 +79,7 @@ void fetch('/api/auth/google/config',{cache:'no-store',credentials:'same-origin'
  const panel=$('google-favorites-panel');
  const picker=$('map-picker'),account=$('open-account'),label=$('account-label');
  const canUse=()=>!free.active()&&navigationButton.hidden;
+ const avatar=createAccountAvatars($('account-portrait'),{mayChange:canUse});
  function expanded(){account.setAttribute('aria-expanded',String(picker.open));}
  picker.addEventListener('toggle',expanded);
  account.addEventListener('click',()=>{
@@ -86,9 +88,10 @@ void fetch('/api/auth/google/config',{cache:'no-store',credentials:'same-origin'
   panel.scrollIntoView({block:'start'});
   panel.querySelector('h2')?.focus({preventScroll:true});
  });
- googleFavorites=mountGoogleFavoritesPanel(panel,{readLocal:()=>favourites.exportSync(),replaceLocal:v=>favourites.replaceSync(v),canUse,shortcut:account,onCloud:list=>favourites.setAccountMarkers(list),showOnMap:point=>{
+ googleFavorites=mountGoogleFavoritesPanel(panel,{readLocal:()=>favourites.exportSync(),replaceLocal:v=>favourites.replaceSync(v),canUse,shortcut:account,appearancePanel:avatar.panel,onCloud:list=>favourites.setAccountMarkers(list),showOnMap:point=>{
   picker.open=false;expanded();map?.community?.focus(point);
  },onAuth:auth=>{
+  avatar.setActive(auth);
   label.textContent=auth?'Conta':'Entrar';
   account.setAttribute('aria-label',auth?'Conta (sessão iniciada)':'Entrar');
   account.dataset.authenticated=String(auth);
