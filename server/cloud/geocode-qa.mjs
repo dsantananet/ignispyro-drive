@@ -15,6 +15,7 @@ const w=createWorker({fetcher:async(url,opts)=>{
  assert.equal(opts.headers['TomTom-Api-Version'],'2');
  assert.equal(opts.headers['TomTom-Api-Key'],'fake-only');
  assert.equal(opts.headers['Accept-Language'],'en-GB');
+ assert.equal(opts.headers.Attributes,'results');
  assert.equal(opts.redirect,'error');
  if(mode==='blocked')return new Response('Do not return this internal detail',{status:401});
  if(mode==='empty')return Response.json({results:[]});
@@ -33,7 +34,9 @@ const valid=await req();
 assert.equal(valid.status,200);assert.equal(valid.headers.get('Cache-Control'),'no-store');
 assert.deepEqual(await valid.json(),{provider:'tomtom',results:[{label:'Rua fictícia',lon:-9.14,lat:38.72}]});
 mode='empty';assert.deepEqual((await (await req()).json()).results,[]);
-mode='blocked';assert.deepEqual(await (await req()).json(),{error:'unavailable'});
+mode='blocked';const unavailable=await req();
+assert.equal(unavailable.headers.get('X-Drive-Geocode'),'provider-authorization');
+assert.deepEqual(await unavailable.json(),{error:'unavailable'});
 rate=false;assert.equal((await req()).status,429);
 rate=true;budget=false;assert.equal((await req()).status,429);
 assert.equal(calls,3);
