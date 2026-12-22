@@ -1,3 +1,4 @@
+import {createFeedbackUI} from './feedback.mjs';
 import {createPlaceSearch} from './place-search.mjs';
 import {createFavouritesUI} from './favourites.mjs';
 import {suggestions} from './iberia.mjs';
@@ -25,6 +26,9 @@ function connectPanel(triggerId,panelId,focus){
 }
 connectPanel('open-route','route-options',dest);
 connectPanel('open-options','map-picker');
+$('close-map-picker').addEventListener('click',()=>{$('map-picker').open=false;$('open-options').focus({preventScroll:true});});
+const zoom={'map-zoom-in':1,'map-zoom-out':-1};
+for(const [id,by] of Object.entries(zoom))$(id).addEventListener('click',()=>map?.zoomBy(by));
 connectPanel('open-sources','map-sources');
 const liveTraffic=$('show-live-traffic'),liveIncidents=$('show-live-incidents'),communityCheckbox=$('show-community');
 const communityStatus=$('community-feed-status'),communityMapStatus=$('community-map-status');
@@ -46,13 +50,13 @@ let syncUpdate=()=>{};
 const guide=createRoutingUI({getMap:()=>map,mapPoint,origin,destination:dest,onChange:()=>syncUpdate()});
 const navigationButton=$('stop-navigation');
 const routeStart=$('start-navigation'),routeSubmit=form.querySelector('button[type="submit"]');
-let free,placeSearch;
+let free,placeSearch,feedback;
 const community=createCommunityUI({getMap:()=>map,isNavigating:()=>!navigationButton.hidden||free?.active()});
 free=createFreeGPS({
  getMap:()=>map,isRouting:()=>!navigationButton.hidden,
  onChange:()=>{
   routeStart.disabled=free.active();routeSubmit.disabled=free.active();$('loc').disabled=free.active();$('open-route').disabled=free.active();
-  community.syncNavigation();placeSearch?.sync();syncUpdate();
+  community.syncNavigation();placeSearch?.sync();feedback?.sync();syncUpdate();
  }
 });
 function setSelectedPoint(point,mode='end'){
@@ -67,8 +71,9 @@ function setSelectedPoint(point,mode='end'){
 }
 const favourites=createFavouritesUI({getMap:()=>map,useDestination:setSelectedPoint});
 placeSearch=createPlaceSearch({getMap:()=>map,canChoose:()=>!free.active()&&navigationButton.hidden,setRoutePoint:setSelectedPoint,saveFavourite:(id,name,p)=>favourites.saveAt(id,name,p),favouriteAt:id=>favourites.atSlot(id)});
-new MutationObserver(()=>{free.syncNavigation();community.syncNavigation();placeSearch.sync();}).observe(navigationButton,{attributes:true,attributeFilter:['hidden']});
-makeMap().then(value=>{map=value;guide.refreshMap();community.attachMap();free.attachMap();fireSatellite.attachMap();officialFire.attachMap();favourites.attachMap();syncMapState()}).catch(()=>{
+feedback=createFeedbackUI({canOpen:()=>!free.active()&&navigationButton.hidden});
+new MutationObserver(()=>{free.syncNavigation();community.syncNavigation();placeSearch.sync();feedback.sync();}).observe(navigationButton,{attributes:true,attributeFilter:['hidden']});
+makeMap().then(value=>{map=value;for(const id of Object.keys(zoom))$(id).disabled=!map;guide.refreshMap();community.attachMap();free.attachMap();fireSatellite.attachMap();officialFire.attachMap();favourites.attachMap();syncMapState()}).catch(()=>{
  $('map-status').textContent='Mapa temporariamente indisponível.';$('map-status').classList.remove('sr-only');community.attachMap();free.attachMap();fireSatellite.attachMap();officialFire.attachMap();favourites.attachMap();syncMapState();
 });
 const options=suggestions().map(value=>{const el=document.createElement('option');el.value=value;return el});$('iberia-places').replaceChildren(...options);

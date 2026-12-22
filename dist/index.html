@@ -4,7 +4,10 @@
 <title>IGNISPYRO Drive · Mobilidade</title><link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="./apple-touch-icon.png"><link rel="stylesheet" href="./vendor/maplibre-gl.css"><link rel="stylesheet" href="./vendor/leaflet.css"><script defer src="./vendor/leaflet.js"></script><link rel="stylesheet" href="./drive.css"><script defer src="./vendor/maplibre-gl-csp.js"></script><script type="module" src="./drive.mjs"></script>
 </head><body>
 
-<header><div class="top"><img class="official-brand" src="./ignispyro-logo.webp" alt="IGNISPYRO" width="157" height="50"><div class="drive-brand"><img width="38" height="38" src="./icon.svg" alt=""><h1 class="product">Drive</h1></div></div></header>
+<header><div class="top"><img class="official-brand" src="./ignispyro-logo.webp" alt="IGNISPYRO" width="157" height="50"><div class="drive-brand"><img width="38" height="38" src="./icon.svg" alt=""><h1 class="product">Drive</h1></div><div class="top-actions">
+ <button class="secondary" type="button" id="open-feedback" aria-haspopup="dialog">Avaliar app</button>
+ <p id="update-status" class="sr-only" role="status" hidden></p><button id="update-drive" class="secondary" type="button" aria-describedby="update-status" hidden>Atualizar</button>
+</div></div></header>
 <main><div class="workspace">
 <section class="traffic map-first" aria-labelledby="traffic-title">
  <h2 class="sr-only" id="traffic-title">Mapa de navegação</h2>
@@ -22,29 +25,21 @@
    <button type="button" id="hybrid" aria-pressed="false" aria-label="Híbrido: fotografia aérea com ruas">Híbrido</button>
   </div>
   <button type="button" class="secondary place-search-trigger" id="open-place-search" aria-label="Pesquisar rua, local público ou coordenadas" aria-controls="place-search" aria-expanded="false"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.6 15.6 5 5"/></svg></button>
-  <div id="free-map-tools" class="free-map-tools" aria-label="Controlo do GPS livre no mapa" hidden><button type="button" class="secondary" id="free-map-follow" aria-pressed="false">Seguir</button><button type="button" class="secondary" id="free-map-center">Recentrar</button><button type="button" class="secondary" id="free-map-stop">Parar GPS</button></div>
-  <button class="secondary community-map-report" type="button" id="community-open" aria-label="Reportar ocorrência" aria-controls="community-form" disabled>Reportar</button>
- </div>
- <section id="place-search" class="place-search" aria-labelledby="place-search-title" hidden>
-  <div class="row"><h2 id="place-search-title">Pesquisar no mapa</h2><button class="secondary" type="button" id="place-close">Fechar</button></div>
-  <form id="place-query" autocomplete="off"><label for="place-text">Rua ou local público, localidade ou coordenadas</label><div class="row"><input id="place-text" maxlength="160" placeholder="Latitude, longitude" required><button type="submit" class="primary">Pesquisar</button></div></form>
-  <label class="show-ip"><input type="checkbox" id="place-public-consent"> Confirmo que procuro uma rua ou um local público, sem números de porta, moradas pessoais ou dados confidenciais.</label>
-  <p class="small">No beta, as pesquisas públicas são pontuais e enviam apenas o texto, sem GPS. Localidades conhecidas e coordenadas funcionam sem enviar o texto.
-   <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener noreferrer">Regras do Nominatim</a> ·
-   <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors · ODbL</a>.
-   Clica com o botão direito, mantém o dedo no mapa durante três segundos ou escolhe o centro.</p>
-  <button type="button" class="secondary" id="place-center">Escolher o centro do mapa</button>
-  <p id="place-status" role="status"></p><ul id="place-results"></ul>
-  <div id="place-actions" hidden><p id="place-name"></p><div class="place-actions">
+  <div class="map-zoom" role="group" aria-label="Zoom do mapa"><button type="button" id="map-zoom-in" aria-label="Aproximar mapa" disabled>+</button><button type="button" id="map-zoom-out" aria-label="Afastar mapa" disabled>−</button></div>
+  <div id="place-actions" class="map-point-popover" role="dialog" aria-labelledby="place-popover-title" hidden>
+   <div class="point-title"><h2 id="place-popover-title">Ponto no mapa</h2><button class="secondary" type="button" id="place-popover-close" aria-label="Fechar ponto no mapa">×</button></div>
+   <p id="place-name"></p><details class="point-route"><summary>Usar na rota ou copiar</summary><div class="place-actions">
    <button type="button" class="secondary" id="place-start">Definir como partida</button><button type="button" class="secondary" id="place-end">Definir como destino</button>
    <button type="button" class="secondary" id="place-gps">Preparar rota a partir do GPS</button>
    <button type="button" class="secondary" id="place-copy">Copiar coordenadas</button>
-  </div><form id="place-favourite" autocomplete="off">
+  </div><p id="place-copy-status" role="status"></p></details><form id="place-favourite" autocomplete="off">
    <label for="place-favourite-name">Nome do favorito</label><input id="place-favourite-name" maxlength="40" placeholder="Nome (opcional)">
    <label for="place-favourite-slot">Guardar em</label><select id="place-favourite-slot" required><option value="">Escolher um lugar</option><option value="home">Casa</option><option value="work">Trabalho</option><option value="place1">Local 1</option><option value="place2">Local 2</option><option value="place3">Local 3</option></select>
-   <p class="small" id="place-favourite-note">Só neste navegador.</p><button class="primary" type="submit">Guardar favorito</button>
+   <p class="small" role="status" id="place-favourite-note">Só neste navegador.</p><button class="primary" type="submit">Guardar favorito</button>
   </form></div>
- </section>
+  <div id="free-map-tools" class="free-map-tools" aria-label="Controlo do GPS livre no mapa" hidden><button type="button" class="secondary" id="free-map-follow" aria-pressed="false">Seguir</button><button type="button" class="secondary" id="free-map-center">Recentrar</button><button type="button" class="secondary" id="free-map-stop">Parar GPS</button></div>
+  <button class="secondary community-map-report" type="button" id="community-open" aria-label="Reportar ocorrência" aria-controls="community-form" disabled>Reportar</button>
+ </div>
  <div class="attribution-bar" aria-label="Créditos cartográficos">
   <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
   <span id="visible-ortho-credit" hidden>Imagem: DGT · IGN · iRIG · EOX</span>
@@ -86,7 +81,18 @@
   <p class="map-source"><a href="https://openfreemap.org/quick_start/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> · OpenMapTiles · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> · Rede rodoviária nacional: <a href="https://dados.gov.pt/pt/datasets/rede-rodoviaria-nacional/" target="_blank" rel="noopener noreferrer">Infraestruturas de Portugal (PT)</a>, CC BY 4.0; <a href="https://mapas.fomento.gob.es/arcgis/rest/services/Hermes/HERMES_CARRETERAS/MapServer/89" target="_blank" rel="noopener noreferrer">HERMES, Ministerio de Transportes y Movilidad Sostenible (ES)</a>, <a href="https://nap.transportes.gob.es/licencia-datos" target="_blank" rel="noopener noreferrer">licença de dados abertos</a>. Geometrias simplificadas. · Híbrido: <a href="https://www.dgterritorio.gov.pt/novo-catalogo-de-ortofotos-de-portugal-continental-no-centro-de-dados-da-dgt" target="_blank" rel="noopener noreferrer">DGT, ortofotos 2025</a> (continente), CC BY 4.0; <a href="https://pnoa.ign.es/pnoa-imagen/visualizadores-y-servicios-web" target="_blank" rel="noopener noreferrer">IGN Espanha, PNOA</a>, CC BY 4.0; <a href="https://snig.dgterritorio.gov.pt/rndg/srv/api/records/08c3bd64-ccd2-4bde-a8b2-b915bff64dd9" target="_blank" rel="noopener noreferrer">DROTe/iRIG Madeira, ortofotos 2023</a>. Açores e zonas sem ortofoto: <a href="https://cloudless.eox.at/pricing" target="_blank" rel="noopener noreferrer">EOxCloudless</a> · EOX IT Services GmbH (dados Copernicus Sentinel 2016 modificados), CC BY 4.0. Localidades: <a href="https://www.geonames.org/export/" target="_blank" rel="noopener noreferrer">GeoNames</a>, CC BY 4.0.</p>
  </details>
 </section>
-<aside class="drive-sidebar" aria-label="Planeamento e opções">
+<aside class="drive-sidebar" aria-label="Planeamento e opções"> <section id="place-search" class="place-search" aria-labelledby="place-search-title" hidden>
+  <div class="row"><h2 id="place-search-title">Pesquisar no mapa</h2><button class="secondary" type="button" id="place-close">Fechar</button></div>
+  <form id="place-query" autocomplete="off"><label for="place-text">Rua ou local público, localidade ou coordenadas</label><div class="row"><input id="place-text" maxlength="160" placeholder="Latitude, longitude" required><button type="submit" class="primary">Pesquisar</button></div></form>
+  <label class="show-ip"><input type="checkbox" id="place-public-consent"> Confirmo que procuro uma rua ou um local público, sem números de porta, moradas pessoais ou dados confidenciais.</label>
+  <p class="small">No beta, as pesquisas públicas são pontuais e enviam apenas o texto, sem GPS. Localidades conhecidas e coordenadas funcionam sem enviar o texto.
+   <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener noreferrer">Regras do Nominatim</a> ·
+   <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors · ODbL</a>.
+   Clica com o botão direito, mantém o dedo no mapa durante três segundos ou escolhe o centro.</p>
+  <button type="button" class="secondary" id="place-center">Escolher o centro do mapa</button>
+  <p id="place-status" role="status"></p><ul id="place-results"></ul>
+ </section>
+
  <details class="drive-panel plan" id="route-options">
   <summary>Planear rota</summary>
   <p class="notice">Escolhe uma localidade ou escreve coordenadas.</p>
@@ -95,7 +101,7 @@
 <datalist id="iberia-places"></datalist><p id="gps-status" role="status"></p><button class="primary" type="submit">Calcular itinerário</button></form>
  </details>
  <details class="drive-panel" id="map-picker">
-  <summary>Opções do mapa</summary>
+  <summary>Opções do mapa</summary><button class="secondary drawer-close" id="close-map-picker" type="button">Fechar opções</button>
   <div class="panel-body">
    <div class="map-area"><label for="view-region">Vista do mapa</label><select id="view-region"><option value="iberia">Península Ibérica</option><option value="pt">Portugal continental</option><option value="es">Espanha peninsular</option><option value="az">Açores</option><option value="md">Madeira</option><option value="ib">Baleares</option><option value="ic">Canárias</option></select></div>
    <fieldset class="map-layers"><legend>Camadas</legend>
@@ -157,4 +163,12 @@
   </div>
  </details>
 </aside>
-</div></main><footer><div>IGNISPYRO Drive <span> · </span> O mapa pede mosaicos da área mostrada. Ao pedir um itinerário, a partida e o destino são enviados ao serviço de rotas. A posição durante a orientação é processada no dispositivo.</div><p id="update-status" role="status" hidden></p><button id="update-drive" class="secondary" type="button" hidden>Atualizar aplicação</button><button id="install" type="button" class="secondary" hidden>Instalar versão web no telemóvel</button><p class="small"><a href="https://github.com/dsantananet/ignispyro-drive/releases/download/v0.3.16-beta.1/IGNISPYRO-Drive-0.3.16-beta.1.apk" target="_blank" rel="noopener noreferrer">Descarregar APK Android 0.3.16 beta 1 (pré-lançamento assinado)</a> · Ainda não está na Google Play.</p></footer></body></html>
+</div></main><footer><div>IGNISPYRO Drive <span> · </span> O mapa pede mosaicos da área mostrada. Ao pedir um itinerário, a partida e o destino são enviados ao serviço de rotas. A posição durante a orientação é processada no dispositivo.</div><button id="install" type="button" class="secondary" hidden>Instalar versão web no telemóvel</button><p class="small"><a href="https://github.com/dsantananet/ignispyro-drive/releases/download/v0.3.16-beta.1/IGNISPYRO-Drive-0.3.16-beta.1.apk" target="_blank" rel="noopener noreferrer">Descarregar APK Android 0.3.16 beta 1 (pré-lançamento assinado)</a> · Ainda não está na Google Play.</p></footer>
+<dialog id="feedback-dialog" aria-labelledby="feedback-title">
+ <div class="point-title"><h2 id="feedback-title">Avaliar app</h2><button class="secondary" type="button" id="feedback-close" aria-label="Fechar avaliação">×</button></div>
+ <p class="small">Opcional. Responde quando estiveres parado em segurança. Não pedimos conta nem enviamos localização. Não incluas nomes, contactos, moradas ou outros dados pessoais. Conservamos as respostas até 90 dias para melhorar a app.</p>
+ <form id="feedback-form" autocomplete="off"><div id="feedback-ratings"></div>
+ <label for="feedback-suggestion">Sugestão (opcional, até 500 caracteres)</label><textarea id="feedback-suggestion" maxlength="500" rows="3"></textarea>
+ <button class="primary" type="submit">Enviar avaliação</button></form>
+ <p id="feedback-status" role="status"></p></dialog>
+</body></html>

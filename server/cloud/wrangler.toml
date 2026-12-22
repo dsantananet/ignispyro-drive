@@ -13,6 +13,7 @@ COMMUNITY_REPORTS_ENABLED = "on"
 SATELLITE_FRP_ENABLED = "on"
 FOGOS_PT_ENABLED = "on"
 GEOCODE_PROVIDER = "osm-public-beta"
+FEEDBACK_ENABLED = "on"
 
 [assets]
 directory = "../../dist"
@@ -35,4 +36,10 @@ simple = { limit = 60, period = 60 }
 [[ratelimits]]
 name = "COMMUNITY_WRITE_RATE"
 namespace_id = "2026122201"
+simple = { limit = 3, period = 60 }
+
+
+[[ratelimits]]
+name = "FEEDBACK_WRITE_RATE"
+namespace_id = "2026122202"
 simple = { limit = 3, period = 60 }

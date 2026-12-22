@@ -133,7 +133,6 @@ async function makeVectorMap(){
  const base=await reply.json(), hybrid=hybridStyle(base);
  const map=new L.Map({container:el,style:base,center:[-4.1,40.1],zoom:5.25,hash:false,renderWorldCopies:false,attributionControl:false});
  map.addControl(new L.AttributionControl({compact:true}),'bottom-right');
- map.addControl(new L.NavigationControl({showCompass:false}),'top-right');
  const region=document.getElementById('view-region');
  function fitRegion(){map.fitBounds(regions[region.value]||regions.iberia,{padding:24,duration:0});}
  region.addEventListener('change',()=>{fitRegion();closePicker();});map.once('load',fitRegion);
@@ -270,7 +269,7 @@ async function makeVectorMap(){
   focus(point,accuracy){map.easeTo({center:point,zoom:gpsZoom(accuracy,map.getZoom(),14.5),duration:0});},
   bearing:()=>map.getBearing()
  });
- return {centerOnGPS:freeGPS.focus,pointAt:(x,y)=>{const p=map.unproject([x,y]);return [p.lng,p.lat];},markers,setRoute,setNavPosition,community,freeGPS,setThermal:community.setThermal,setOfficialFire:community.setOfficialFire,setFavourites:community.setFavourites};
+ return {zoomBy:step=>map.setZoom(map.getZoom()+step),centerOnGPS:freeGPS.focus,pointAt:(x,y)=>{const p=map.unproject([x,y]);return [p.lng,p.lat];},markers,setRoute,setNavPosition,community,freeGPS,setThermal:community.setThermal,setOfficialFire:community.setOfficialFire,setFavourites:community.setFavourites};
 }
 
 export async function makeMap(){
@@ -283,7 +282,6 @@ async function makeFallback(){
  if(!L)throw Error('Mapa compatível indisponível');
  el.replaceChildren();el.classList.remove('maplibregl-map');
  const map=L.map(el,{scrollWheelZoom:false,zoomControl:false});
- L.control.zoom({position:'topright'}).addTo(map);
  const region=document.getElementById('view-region');const fitRegion=()=>map.fitBounds((regions[region.value]||regions.iberia).map(([lon,lat])=>[lat,lon]),{padding:[10,10]});
  fitRegion();region.addEventListener('change',()=>{fitRegion();closePicker();});
  const streets=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',maxZoom:19,keepBuffer:1}).addTo(map);
@@ -353,5 +351,5 @@ async function makeFallback(){
   },
   focus([lon,lat],accuracy){map.setView([lat,lon],gpsZoom(accuracy,map.getZoom(),14),{animate:false});}
  });
- return {centerOnGPS:freeGPS.focus,pointAt:(x,y)=>{const p=map.containerPointToLatLng([x,y]);return [p.lng,p.lat];},markers,setRoute,setNavPosition,community,freeGPS,setThermal:community.setThermal,setOfficialFire:community.setOfficialFire,setFavourites:community.setFavourites};
+ return {zoomBy:step=>map.setZoom(map.getZoom()+step),centerOnGPS:freeGPS.focus,pointAt:(x,y)=>{const p=map.containerPointToLatLng([x,y]);return [p.lng,p.lat];},markers,setRoute,setNavPosition,community,freeGPS,setThermal:community.setThermal,setOfficialFire:community.setOfficialFire,setFavourites:community.setFavourites};
 }

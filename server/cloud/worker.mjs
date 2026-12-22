@@ -1,3 +1,4 @@
+import {isFeedback,isFeedbackInternal,isFeedbackSummary,isFeedbackSummaryInternal,feedbackEdge,feedbackSummaryEdge,makeFeedbackData} from './feedback.mjs';
 import {createPublicGeocodeData,makeSQLPublicGeocodeStore} from './osm-geocode.mjs';
 import {handleGeocode} from './geocode.mjs';
 import {isOfficialFire,isOfficialFireInternal,createOfficialFireSnapshot,officialFireEdge} from './fire-fogos.mjs';
@@ -12,10 +13,18 @@ export class DriveQuota {
   constructor(ctx,env){this.ctx=ctx;this.sql=ctx.storage.sql;this.satellite=createSatelliteSnapshot(ctx);this.fogos=createOfficialFireSnapshot(ctx,env);
     this.sql.exec('CREATE TABLE IF NOT EXISTS counter (month TEXT PRIMARY KEY, used INTEGER NOT NULL)');
     this.geocodeEnabled=env?.GEOCODE_PROVIDER==='osm-public-beta';
-    this.geocode=null;
+    this.geocode=null;this.feedback=null;this.feedbackEnabled=env?.FEEDBACK_ENABLED==='on';this.feedbackSummaryEnabled=Boolean(env?.FEEDBACK_ADMIN_TOKEN);
   }
   async fetch(req){
     const pathname=new URL(req.url).pathname;
+    if(isFeedbackSummaryInternal(pathname)&&this.feedbackSummaryEnabled){
+     this.feedback??=makeFeedbackData(this.ctx,this.sql);
+     return this.feedback.summary(req);
+    }
+    if(isFeedbackInternal(pathname)&&this.feedbackEnabled){
+     this.feedback??=makeFeedbackData(this.ctx,this.sql);
+     return this.feedback.collect(req);
+    }
     if(pathname==='/internal/public-geocode'&&this.geocodeEnabled){
      this.geocode??=createPublicGeocodeData({store:makeSQLPublicGeocodeStore(this.ctx.storage,this.sql)});
      return this.geocode(req);
@@ -30,7 +39,13 @@ export class DriveQuota {
     const row=[...this.sql.exec('INSERT INTO counter(month,used) VALUES (?,1) ON CONFLICT(month) DO UPDATE SET used=used+1 WHERE used < ? RETURNING used',month,limits[type])][0];
     return serviceError(row?204:429);
   }
-  async alarm(){await cleanupCommunity(this.ctx,this.sql);}
+  async alarm(){
+   if(await this.ctx.storage.get('private_feedback_store')){
+    this.feedback??=makeFeedbackData(this.ctx,this.sql);
+    return this.feedback.expire();
+   }
+   await cleanupCommunity(this.ctx,this.sql);
+  }
 }
 async function reserve(env,name) {
   const b=env.DRIVE_QUOTA;
@@ -43,6 +58,8 @@ const traffic=createTrafficHandler();
 export function createWorker({fetcher=fetch,cache=()=>globalThis.caches?.default}={}){
  return {async fetch(req,env,ctx){
   const u=new URL(req.url);
+  if(isFeedback(u.pathname))return feedbackEdge(req,env);
+  if(isFeedbackSummary(u.pathname))return feedbackSummaryEdge(req,env);
   if(isFireSatellite(u.pathname))return satelliteEdge(req,env);
   if(isOfficialFire(u.pathname))return officialFireEdge(req,env);
   if(isCommunity(u.pathname))return communityEdge(req,env);

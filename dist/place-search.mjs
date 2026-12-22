@@ -5,22 +5,41 @@ export function createPlaceSearch({getMap,canChoose,setRoutePoint,saveFavourite,
  const at=id=>document.getElementById(id);
  const mapEl=at('drive-map'),trigger=at('open-place-search'),panel=at('place-search'),form=at('place-query'),field=at('place-text');
  const consent=at('place-public-consent');
+ const popupClose=at('place-popover-close'),copyStatus=at('place-copy-status');
+ const frame=mapEl.parentElement;
  const status=at('place-status'),results=at('place-results'),actions=at('place-actions'),name=at('place-name');
  const fav=at('place-favourite'),favName=at('place-favourite-name'),favSlot=at('place-favourite-slot'),favNote=at('place-favourite-note');
- let selected=null,marker=null,timer=null,gesture=null,controller=null,ignoreClickUntil=0;
- function open(focus){panel.hidden=false;trigger.setAttribute('aria-expanded','true');if(focus)field.focus();}
+ let selected=null,marker=null,timer=null,gesture=null,controller=null,ignoreClickUntil=0,anchor=null;
+ function open(focus){panel.hidden=false;trigger.setAttribute('aria-expanded','true');if(focus){panel.scrollIntoView({block:'nearest'});field.focus({preventScroll:true});}}
  function clearSelection(){selected=null;marker?.remove();marker=null;actions.hidden=true;}
  function close(){panel.hidden=true;trigger.setAttribute('aria-expanded','false');controller?.abort();clearSelection();}
- function select(point,label,focus=false){
+ function placePopup(){
+  if(!anchor||actions.hidden)return;
+  const w=actions.offsetWidth,h=actions.offsetHeight;
+  const x=Math.max(6,Math.min(frame.clientWidth-w-6,anchor.x+12));
+  const y=Math.max(6,Math.min(frame.clientHeight-h-6,anchor.y+12));
+  actions.style.left=x+'px';actions.style.top=y+'px';
+ }
+ function select(point,label,focus=false,atPoint=null){
   if(!canChoose()||!point||!point.every(Number.isFinite)||Math.abs(point[0])>180||Math.abs(point[1])>85)return;
-  clearSelection();open(false);selected={point,label};name.textContent=label+' · '+pointText(point);actions.hidden=false;
+  clearSelection();panel.hidden=true;trigger.setAttribute('aria-expanded','false');
+  anchor=atPoint??{x:frame.clientWidth/2,y:frame.clientHeight/2};
+  selected={point,label};name.textContent=label+' · '+pointText(point);actions.hidden=false;
+  copyStatus.textContent='';actions.querySelector('.point-route').open=false;
+  placePopup();
   fav.reset();favNote.textContent='Só neste navegador.';
   const span=document.createElement('span');span.className='place-pin';span.setAttribute('aria-hidden','true');
   marker=getMap()?.freeGPS?.position(point,span);
-  if(focus)at('place-start').focus();
+  if(focus)favName.focus({preventScroll:true});
  }
  trigger.addEventListener('click',()=>panel.hidden?open(true):close());
  at('place-close').addEventListener('click',()=>{close();trigger.focus();});
+ popupClose.addEventListener('click',()=>{clearSelection();trigger.focus({preventScroll:true});});
+ actions.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();popupClose.click();}});
+ actions.querySelector('.point-route').addEventListener('toggle',placePopup);
+ if(typeof ResizeObserver==='function')new ResizeObserver(placePopup).observe(actions);
+ frame.addEventListener('pointerdown',e=>{if(!actions.hidden&&!actions.contains(e.target)&&e.button===0)clearSelection();});
+
  at('place-center').addEventListener('click',()=>select(getMap()?.community?.view()?.center,'Centro do mapa',true));
  for(const [id,mode] of [['place-start','start'],['place-end','end'],['place-gps','gps']]){
   at(id).addEventListener('click',()=>{if(selected&&canChoose())setRoutePoint(selected.point,mode);});
@@ -35,8 +54,8 @@ export function createPlaceSearch({getMap,canChoose,setRoutePoint,saveFavourite,
  });
  at('place-copy').addEventListener('click',async()=>{
   if(!selected)return;
-  try{await navigator.clipboard.writeText(pointText(selected.point));status.textContent='Coordenadas copiadas.';}
-  catch{status.textContent='Coordenadas: '+pointText(selected.point);}
+  try{await navigator.clipboard.writeText(pointText(selected.point));copyStatus.textContent='Coordenadas copiadas.';}
+  catch{copyStatus.textContent='Coordenadas: '+pointText(selected.point);}
  });
  form.addEventListener('submit',async e=>{
   e.preventDefault();if(!canChoose())return;
@@ -73,7 +92,7 @@ export function createPlaceSearch({getMap,canChoose,setRoutePoint,saveFavourite,
    if(!gesture||!canChoose()||!at('community-form').hidden)return;
    const box=mapEl.getBoundingClientRect();
    const point=getMap()?.pointAt?.(gesture.x-box.left,gesture.y-box.top);
-   if(point){ignoreClickUntil=performance.now()+800;select(point,'Ponto no mapa');}
+   if(point){ignoreClickUntil=performance.now()+800;select(point,'Ponto no mapa',false,{x:gesture.x-box.left,y:gesture.y-box.top});}
   },HOLD);
  },true);
  window.addEventListener('pointermove',e=>{if(gesture&&e.pointerId===gesture.id&&Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)>9)cancel();},true);
@@ -85,8 +104,7 @@ export function createPlaceSearch({getMap,canChoose,setRoutePoint,saveFavourite,
   const point=getMap()?.pointAt?.(e.clientX-box.left,e.clientY-box.top);
   if(!point)return;
   e.preventDefault();e.stopImmediatePropagation();
-  select(point,'Ponto no mapa');favName.focus({preventScroll:true});
-  panel.scrollIntoView({block:'nearest'});
+  select(point,'Ponto no mapa',true,{x:e.clientX-box.left,y:e.clientY-box.top});
  },true);
  mapEl.addEventListener('click',e=>{if(performance.now()<ignoreClickUntil){e.preventDefault();e.stopImmediatePropagation();}},true);
  return {sync(){trigger.disabled=!canChoose();if(trigger.disabled){cancel();close();}}};

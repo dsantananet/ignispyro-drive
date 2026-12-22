@@ -18,8 +18,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: node server/cloud/qa.mjs && node server/cloud/community-qa.mjs && node server/cloud/fire-satellite-qa.mjs && node server/cloud/fire-fogos-qa.mjs && node server/cloud/geocode-qa.mjs && node server/cloud/osm-geocode-qa.mjs
-      - run: tar -C server/cloud -czf drive-cloud-worker.tar.gz worker.mjs route-adapter.mjs tomtom-traffic.mjs traffic-map.mjs wrangler.toml README.md qa.mjs community.mjs community-qa.mjs fire-satellite.mjs fire-satellite-qa.mjs fire-fogos.mjs fire-fogos-qa.mjs geocode.mjs geocode-qa.mjs osm-geocode.mjs osm-geocode-qa.mjs
+      - run: node server/cloud/qa.mjs && node server/cloud/community-qa.mjs && node server/cloud/fire-satellite-qa.mjs && node server/cloud/fire-fogos-qa.mjs && node server/cloud/geocode-qa.mjs && node server/cloud/osm-geocode-qa.mjs && node server/cloud/feedback-qa.mjs
+      - run: tar -C server/cloud -czf drive-cloud-worker.tar.gz worker.mjs route-adapter.mjs tomtom-traffic.mjs traffic-map.mjs wrangler.toml README.md qa.mjs community.mjs community-qa.mjs fire-satellite.mjs fire-satellite-qa.mjs fire-fogos.mjs fire-fogos-qa.mjs geocode.mjs geocode-qa.mjs osm-geocode.mjs osm-geocode-qa.mjs feedback.mjs feedback-qa.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: drive-cloud-worker

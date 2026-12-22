@@ -35,12 +35,13 @@ with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Server,directory=str(
   at('place-results').get_by_role('button',name='Rua Fictícia').click()
   expect(at('place-name')).to_contain_text('Rua Fictícia')
   expect(page.locator('.place-pin')).to_have_count(1)
+  page.locator('#place-actions summary').click()
   at('place-start').click()
   expect(at('origin')).to_have_value('40.10000,-4.15000')
   at('place-favourite-slot').select_option('work')
   at('place-favourite').get_by_role('button',name='Guardar favorito').click()
   expect(at('place-favourite-note')).to_contain_text('só neste navegador')
-  at('place-close').click()
+  at('place-popover-close').click()
   at('drive-map').scroll_into_view_if_needed()
   box=at('drive-map').bounding_box();x=box['x']+box['width']*.25;y=box['y']+box['height']*.38
   page.mouse.click(x,y,button='right')
@@ -50,13 +51,14 @@ with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Server,directory=str(
   at('place-favourite-slot').select_option('place1')
   at('place-favourite').get_by_role('button',name='Guardar favorito').click()
   assert page.evaluate("JSON.parse(localStorage.getItem('ignis-drive-favourites-v1')).place1.name")=='Ponto de teste'
-  at('place-close').click()
+  at('place-popover-close').click()
   at('drive-map').scroll_into_view_if_needed()
   box=at('drive-map').bounding_box();x=box['x']+box['width']*.36;y=box['y']+box['height']*.43
   page.mouse.move(x,y);page.mouse.down();page.mouse.move(x+18,y);page.wait_for_timeout(3100);page.mouse.up()
-  expect(at('place-search')).to_be_hidden()
+  expect(at('place-actions')).to_be_hidden()
   page.mouse.move(x,y);page.mouse.down();page.wait_for_timeout(3230);page.mouse.up()
   expect(at('place-name')).to_contain_text('Ponto no mapa')
+  page.locator('#place-actions summary').click()
   at('place-end').click()
   expect(at('destination')).not_to_have_value('')
   assert page.evaluate("JSON.parse(localStorage.getItem('ignis-drive-favourites-v1')).work.name")=='Trabalho'

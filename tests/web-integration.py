@@ -67,7 +67,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Server,directory=str(
  assert state['incidents']==0
  # Simulate zooming to a detailed viewport without touching route data.
  for _ in range(5):
-  page.locator('.maplibregl-ctrl-zoom-in').click();page.wait_for_timeout(350)
+  page.locator('#map-zoom-in').click();page.wait_for_timeout(350)
  expect(page.locator('#traffic-status')).to_have_attribute('data-state','unavailable',timeout=20000)
  assert state['flow']>0
  page.locator('#open-options').click();page.locator('#show-live-incidents').check()

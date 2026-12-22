@@ -33,7 +33,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Server,directory=str(
    expect(page.get_by_alt_text('IGNISPYRO')).to_be_visible()
    expect(at('origin')).to_be_hidden()
    expect(at('show-community')).to_be_hidden()
-   for selector in ('#open-route','#free-start','#open-options','#streets','#hybrid','.leaflet-control-zoom-in' if fallback else '.maplibregl-ctrl-zoom-in'):
+   for selector in ('#open-route','#free-start','#open-options','#streets','#hybrid','#map-zoom-in'):
     node=page.locator(selector);expect(node).to_be_visible();target=node.bounding_box()
     assert target['height']>=44,(selector,target,width)
    header=page.locator('header').bounding_box(); area=at('drive-map').bounding_box()
@@ -52,6 +52,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Server,directory=str(
    at('open-options').click();expect(at('open-options')).to_have_attribute('aria-expanded','true')
    expect(at('show-community')).to_be_visible();expect(at('community-open')).to_be_enabled()
    expect(at('free-vehicle')).to_be_visible()
+   if width<=760: at('close-map-picker').click()
    at('hybrid').click();expect(at('hybrid')).to_have_attribute('aria-pressed','true')
    expect(at('visible-ortho-credit')).to_be_visible()
    at('streets').click();expect(at('visible-ortho-credit')).to_be_hidden()

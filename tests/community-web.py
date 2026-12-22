@@ -62,7 +62,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Server,directory=str(
   at('open-options').click()
   expect(at('community-open')).to_be_enabled(timeout=20000)
   assert not state['gets'] and not state['posts'] and page.evaluate('gpsReads')==0
-  zoom=page.locator('.leaflet-control-zoom-in' if fallback else '.maplibregl-ctrl-zoom-in')
+  zoom=page.locator('#map-zoom-in')
   for _ in range(6):
    zoom.click(); page.wait_for_timeout(330 if fallback else 355)
   at('show-community').check()
