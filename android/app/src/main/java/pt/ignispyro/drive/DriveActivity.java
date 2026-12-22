@@ -1,19 +1,26 @@
 package pt.ignispyro.drive;
 
 import android.app.Activity;
-import android.content.ActivityNotFoundException;
-import android.content.Intent;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.os.SystemClock;
+import android.os.Handler;
+import android.os.Looper;
+import org.maplibre.android.style.layers.CircleLayer;
+import org.maplibre.geojson.Point;
 import android.graphics.Color;
-import android.net.Uri;
+import android.graphics.RectF;
+import org.maplibre.android.style.expressions.Expression;
+import org.maplibre.android.style.sources.VectorSource;
 import android.os.Bundle;
 import android.view.Gravity;
-import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 import org.maplibre.android.MapLibre;
 import org.maplibre.android.camera.CameraUpdateFactory;
 import org.maplibre.android.geometry.LatLng;
@@ -25,20 +32,69 @@ import org.maplibre.android.style.layers.RasterLayer;
 import org.maplibre.android.style.sources.RasterSource;
 import org.maplibre.android.style.sources.TileSet;
 
+import org.maplibre.android.style.layers.LineLayer;
+import org.maplibre.android.style.sources.GeoJsonSource;
+import org.maplibre.geojson.Feature;
+import org.maplibre.geojson.LineString;
+import static org.maplibre.android.style.layers.PropertyFactory.*;
+import android.app.AlertDialog;
+import android.widget.ScrollView;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+
 public final class DriveActivity extends Activity {
     private static final String STREET_STYLE = "https://tiles.openfreemap.org/styles/liberty";
     private static final String WMS = "?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=%s"
         + "&STYLES=&CRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/png&TRANSPARENT=TRUE";
-    private static final String PT = "https://cartografia.dgterritorio.gov.pt/wms/ortos2025";
+    private static final String PT = "https://geo.dgterritorio.gov.pt/wms/ortos2025";
     private static final String ES = "https://www.ign.es/wms-inspire/pnoa-ma";
     private static final int NAVY = Color.rgb(10,31,51);
     private MapView mapView;
     private MapLibreMap map;
-    private EditText destination;
+    private final ExecutorService routes = Executors.newSingleThreadExecutor();
+    private Button routeButton, followButton;
+    private static final int GPS_PERMISSION=482;
+    private boolean foreground, tracking;
+    private Progress gpsProgress;
+    private Progress.Point fix;
+    private LocationManager gps;
+    private final Handler gpsUi=new Handler(Looper.getMainLooper());
+    private final Runnable gpsTimeout=()->{
+        if(!tracking||!foreground)return;
+        fix=null;
+        if(map!=null)map.getStyle(this::drawPosition);
+        this.routingStatus.setText("Sem atualização GPS recente. Instruções em pausa.");
+    };
+    private final LocationListener listener=new LocationListener() {
+        @Override public void onLocationChanged(Location location) { onFix(location); }
+        @Override public void onProviderEnabled(String provider) {}
+        @Override public void onProviderDisabled(String provider) {
+            if(tracking) stopFollowing("GPS indisponível. Ativa a localização e volta a tocar em Seguir rota.");
+        }
+        @Override public void onStatusChanged(String provider,int status,Bundle extras) {}
+    };
+    private Button stepsButton;
+    private TextView routingStatus;
+    private RouteService.Result currentRoute;
+    private LatLng origin, destination;
+    private boolean selecting;
+    private int routeGeneration;
     private Button hybridButton;
     private TextView notice;
     private boolean hybrid;
     private boolean styleReady;
+    private static final String TRAFFIC_ID="ignispyro-traffic";
+    private static final String INCIDENT_ID="ignispyro-incidents";
+    private boolean showTraffic;
+    private Button trafficButton;
+    private TextView trafficStatus;
+    private final Runnable trafficRefresh = new Runnable() {
+        @Override public void run(){
+            if(!foreground||!showTraffic)return;
+            updateTrafficStatus();
+            gpsUi.postDelayed(this,2500);
+        }
+    };
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -87,22 +143,32 @@ public final class DriveActivity extends Activity {
         notice.setText("A carregar mapa de Portugal e Espanha…");
         notice.setTextSize(12); notice.setPadding(dp(12),dp(3),dp(12),dp(3));
         root.addView(notice);
+        LinearLayout trafficControls=new LinearLayout(this);
+        trafficControls.setGravity(Gravity.CENTER_VERTICAL);
+        trafficButton=button(trafficControls,"Trânsito",this::toggleTraffic);
+        trafficButton.setEnabled(false);
+        trafficStatus=new TextView(this);
+        trafficStatus.setTextSize(12);
+        trafficStatus.setText("Trânsito desligado");
+        trafficStatus.setPadding(dp(6),0,dp(9),0);
+        trafficControls.addView(trafficStatus,new LinearLayout.LayoutParams(0,-2,3f));
+        root.addView(trafficControls);
 
-        destination = new EditText(this);
-        destination.setSingleLine(true);
-        destination.setHint("Destino para navegação externa");
-        destination.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
-        destination.setOnEditorActionListener((view,action,event) -> {
-            if (action == android.view.inputmethod.EditorInfo.IME_ACTION_GO) {
-                navigate(false); return true;
-            }
-            return false;
-        });
-        root.addView(destination,new LinearLayout.LayoutParams(-1,-2));
+        routingStatus = new TextView(this);
+        routingStatus.setPadding(dp(12),dp(4),dp(12),dp(4));
+        routingStatus.setText(BuildConfig.ROUTING_BASE.isEmpty()
+            ? "Navegação indisponível: servidor de rotas por configurar."
+            : "Planeia um percurso rodoviário dentro da aplicação.");
+        root.addView(routingStatus);
         LinearLayout routing = new LinearLayout(this);
         routing.setGravity(Gravity.CENTER);
-        button(routing,"Abrir no Waze", () -> navigate(true));
-        button(routing,"Abrir no Maps", () -> navigate(false));
+        routeButton = button(routing,"Nova rota", this::chooseRoute);
+        routeButton.setEnabled(false);
+        stepsButton = button(routing,"Instruções", this::showSteps);
+        stepsButton.setEnabled(false);
+        followButton=button(routing,"Seguir rota",this::toggleFollowing);
+        followButton.setEnabled(false);
+        button(routing,"Limpar", this::clearRoute);
         root.addView(routing);
         setContentView(root);
 
@@ -110,11 +176,17 @@ public final class DriveActivity extends Activity {
             styleReady = false;
             hybridButton.setEnabled(false);
             notice.setText("Mapa indisponível. Verifica a ligação à Internet.");
+            trafficButton.setEnabled(false);
         });
         mapView.getMapAsync(ready -> {
             map = ready;
+            routeButton.setEnabled(RouteService.isValidBase(BuildConfig.ROUTING_BASE));
+            map.addOnMapClickListener(this::mapClick);
             if (saved == null) center(40.0,-5.0,5.0);
-            map.setStyle(new Style.Builder().fromUri(STREET_STYLE), this::addOrthophotos);
+            map.setStyle(new Style.Builder().fromUri(STREET_STYLE), style -> { addOrthophotos(style); drawRoute(style); drawPosition(style);
+                trafficButton.setEnabled(RouteService.isValidBase(BuildConfig.ROUTING_BASE));
+                if(!trafficButton.isEnabled()) trafficStatus.setText("Trânsito indisponível");
+            });
         });
     }
     private int dp(float px) { return Math.round(px * getResources().getDisplayMetrics().density); }
@@ -137,9 +209,15 @@ public final class DriveActivity extends Activity {
         }
         // If a remote style changes its ordering, prefer streets to a map with unreadable labels.
         if (anchor == null) {
-            notice.setText("Mapa de estrada • Híbrido indisponível • Sem trânsito em tempo real");
+            notice.setText("Mapa de estrada • Híbrido indisponível");
             return;
         }
+        TileSet fallback = new TileSet("2.2.0",
+            "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg");
+        fallback.setAttribution("Sentinel-2 cloudless - <a href='https://s2maps.eu/'>s2maps.eu</a> by <a href='https://eox.at/'>EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2016), CC BY 4.0");
+        fallback.setMinZoom(0f); fallback.setMaxZoom(13f);
+        style.addSource(new RasterSource("ortho-eox",fallback,256));
+        style.addLayerBelow(new RasterLayer("ortho-eox","ortho-eox").withProperties((hybrid ? visibility(org.maplibre.android.style.layers.Property.VISIBLE) : visibility(org.maplibre.android.style.layers.Property.NONE))),anchor);
         addOrtho(style,"ortho-pt",PT,"Ortos2025-RGB", "Ortofotos: © DGT 2025, CC BY 4.0",anchor);
         addOrtho(style,"ortho-es",ES,"OI.OrthoimageCoverage", "Ortofotos: © Instituto Geográfico Nacional (IGN), CC BY 4.0",anchor);
         styleReady = true;
@@ -152,42 +230,288 @@ public final class DriveActivity extends Activity {
         tileSet.setMinZoom(5f);
         tileSet.setMaxZoom(18f);
         style.addSource(new RasterSource(id,tileSet,256));
-        style.addLayerBelow(new RasterLayer(id,id),anchor);
+        style.addLayerBelow(new RasterLayer(id,id).withProperties((hybrid ? visibility(org.maplibre.android.style.layers.Property.VISIBLE) : visibility(org.maplibre.android.style.layers.Property.NONE))),anchor);
     }
     private void updateBasemap() {
         if (!styleReady || map == null) return;
         map.getStyle(style -> {
-            for (String id : new String[] {"ortho-pt","ortho-es"}) {
+            for (String id : new String[] {"ortho-eox","ortho-pt","ortho-es"}) {
                 Layer layer = style.getLayer(id);
-                if (layer != null) layer.setProperties(org.maplibre.android.style.layers.PropertyFactory.visibility(
-                    hybrid ? org.maplibre.android.style.layers.Property.VISIBLE : org.maplibre.android.style.layers.Property.NONE));
+                if (layer != null) layer.setProperties((hybrid ? visibility(org.maplibre.android.style.layers.Property.VISIBLE) : visibility(org.maplibre.android.style.layers.Property.NONE)));
             }
             hybridButton.setText(hybrid ? "Estradas" : "Híbrido");
-            notice.setText(hybrid ? "Híbrido • Ortofotos DGT/IGN • Sem trânsito em tempo real"
-                                  : "Mapa de estrada • Sem trânsito em tempo real");
+            notice.setText(hybrid ? "Híbrido • Ortofotos DGT/IGN e fundo EOX"
+                                  : "Mapa de estrada");
         });
     }
-    private void navigate(boolean waze) {
-        String query = destination.getText().toString().trim();
-        if (query.isEmpty()) { destination.setError("Indica o destino"); return; }
-        InputMethodManager keyboard = (InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
-        if (keyboard != null) keyboard.hideSoftInputFromWindow(destination.getWindowToken(),0);
-        Uri uri = waze ? Uri.parse("https://waze.com/ul").buildUpon()
-                        .appendQueryParameter("q",query).appendQueryParameter("navigate","yes")
-                        .appendQueryParameter("utm_source","IgnisPyroDrive").build()
-                       : Uri.parse("https://www.google.com/maps/dir/").buildUpon()
-                        .appendQueryParameter("api","1").appendQueryParameter("destination",query)
-                        .appendQueryParameter("travelmode","driving").build();
-        try { startActivity(new Intent(Intent.ACTION_VIEW,uri)); }
-        catch (ActivityNotFoundException error) {
-            Toast.makeText(this,"Não há aplicação para abrir a rota.",Toast.LENGTH_LONG).show();
+    private void toggleTraffic() {
+        if(map==null || !RouteService.isValidBase(BuildConfig.ROUTING_BASE))return;
+        showTraffic=!showTraffic;
+        trafficButton.setText(showTraffic?"Ocultar trânsito":"Trânsito");
+        map.getStyle(style -> {
+            if(showTraffic){
+                TileSet tiles=new TileSet("2.2.0",BuildConfig.ROUTING_BASE.replaceAll("/+$","")+
+                    "/api/traffic/flow/{z}/{x}/{y}.pbf");
+                tiles.setMinZoom(7f); tiles.setMaxZoom(17f);
+                tiles.setAttribution("© TomTom Traffic");
+                style.addSource(new VectorSource(TRAFFIC_ID,tiles));
+                // No data is transparent, never green. Supports SDK camelCase and wire snake_case.
+                String speed="[\"coalesce\",[\"get\",\"relativeSpeed\"],[\"get\",\"relative_speed\"],-1]";
+                String closed="[\"coalesce\",[\"get\",\"roadClosure\"],[\"get\",\"road_closure\"],false]";
+                String color="[\"case\",[\"==\","+closed+",true],\"#111111\","+
+                    "[\"<=\",[\"number\","+speed+",-1],1],[\"step\",[\"number\","+speed+",-1],\"rgba(0,0,0,0)\",0,\"#CB2222\","+
+                    "0.15,\"#E87513\",0.35,\"#D9A700\",0.75,\"#159447\"],\"rgba(0,0,0,0)\"]";
+                LineLayer lines=new LineLayer(TRAFFIC_ID,TRAFFIC_ID).withSourceLayer("Traffic flow")
+                    .withProperties(lineColor(Expression.raw(color)),lineWidth(3.5f));
+                String anchor=null;
+                for(Layer candidate:style.getLayers()){
+                    if("ignispyro-route".equals(candidate.getId()) || "ignispyro-gps".equals(candidate.getId())){
+                        anchor=candidate.getId(); break;
+                    }
+                    if(candidate instanceof org.maplibre.android.style.layers.SymbolLayer &&
+                       (candidate.getId().contains("road")||candidate.getId().contains("place"))){
+                        anchor=candidate.getId(); break;
+                    }
+                }
+                if(anchor==null)style.addLayer(lines); else style.addLayerBelow(lines,anchor);
+                TileSet incidentTiles=new TileSet("2.2.0",BuildConfig.ROUTING_BASE.replaceAll("/+$","")+
+                    "/api/traffic/incidents/{z}/{x}/{y}.pbf");
+                incidentTiles.setMinZoom(7f); incidentTiles.setMaxZoom(17f);
+                incidentTiles.setAttribution("© TomTom Traffic");
+                style.addSource(new VectorSource(INCIDENT_ID,incidentTiles));
+                LineLayer incidents=new LineLayer(INCIDENT_ID+"-lines",INCIDENT_ID)
+                    .withSourceLayer("Traffic incident flow")
+                    .withProperties(lineColor("#943DB6"),lineWidth(2f),lineDasharray(new Float[]{2f,2f}));
+                CircleLayer points=new CircleLayer(INCIDENT_ID+"-points",INCIDENT_ID)
+                    .withSourceLayer("Traffic incident points").withProperties(circleColor("#943DB6"),
+                        circleRadius(5.5f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(1.5f));
+                if(anchor==null){ style.addLayer(incidents); style.addLayer(points); }
+                else{ style.addLayerBelow(incidents,anchor); style.addLayerBelow(points,anchor); }
+            } else {
+                if(style.getLayer(TRAFFIC_ID)!=null)style.removeLayer(TRAFFIC_ID);
+                if(style.getSource(TRAFFIC_ID)!=null)style.removeSource(TRAFFIC_ID);
+                if(style.getLayer(INCIDENT_ID+"-lines")!=null)style.removeLayer(INCIDENT_ID+"-lines");
+                if(style.getLayer(INCIDENT_ID+"-points")!=null)style.removeLayer(INCIDENT_ID+"-points");
+                if(style.getSource(INCIDENT_ID)!=null)style.removeSource(INCIDENT_ID);
+            }
+            trafficStatus.setText(showTraffic?"A verificar trânsito":
+                "Trânsito desligado");
+            gpsUi.removeCallbacks(trafficRefresh);
+            if(showTraffic)gpsUi.postDelayed(trafficRefresh,700);
+        });
+    }
+    private void updateTrafficStatus(){
+        if(map==null||mapView.getWidth()<=0||mapView.getHeight()<=0)return;
+        if(map.getCameraPosition().zoom<7.0){
+            trafficStatus.setText("Aproxima o mapa para ver trânsito");
+            return;
+        }
+        try {
+            boolean usable=false;
+            for(Feature f:map.queryRenderedFeatures(new RectF(0,0,mapView.getWidth(),mapView.getHeight()),TRAFFIC_ID)){
+                if(f.properties()==null)continue;
+                for(String p:new String[]{"relativeSpeed","relative_speed","roadClosure","road_closure"}){
+                    com.google.gson.JsonElement value=f.properties().get(p);
+                    if(value==null||!value.isJsonPrimitive())continue;
+                    if(p.startsWith("relative")&&value.getAsJsonPrimitive().isNumber()&&
+                       value.getAsDouble()>=0&&value.getAsDouble()<=1)usable=true;
+                    if(!p.startsWith("relative")&&value.getAsJsonPrimitive().isBoolean()&&value.getAsBoolean())usable=true;
+                }
+                if(usable)break;
+            }
+            boolean incidents=!map.queryRenderedFeatures(new RectF(0,0,mapView.getWidth(),mapView.getHeight()),
+                INCIDENT_ID+"-lines",INCIDENT_ID+"-points").isEmpty();
+            trafficStatus.setText((usable?"TomTom: troços com dados":"Fluxo sem dados nesta vista")+
+                (incidents?" • Incidentes assinalados a roxo":" • Incidentes sem dados ou indisponíveis"));
+        } catch(RuntimeException ignored){
+            trafficStatus.setText("Trânsito indisponível");
         }
     }
+    private void chooseRoute() {
+        clearRoute();
+        selecting = true;
+        routingStatus.setText("Toca no mapa para marcar o ponto de partida.");
+    }
+    private void clearRoute() {
+        ++routeGeneration;
+        stopFollowing(null);
+        followButton.setEnabled(false);
+        selecting = false;
+        currentRoute = null; origin = null; destination = null;
+        stepsButton.setEnabled(false);
+        routingStatus.setText(RouteService.isValidBase(BuildConfig.ROUTING_BASE)
+            ? "Escolhe Nova rota para começar."
+            : "Navegação indisponível: servidor de rotas por configurar.");
+        if (map != null) map.getStyle(this::drawRoute);
+    }
+    private boolean mapClick(LatLng selected) {
+        if (!selecting) return false;
+        if (!RouteService.inIberia(selected.getLongitude(),selected.getLatitude())) {
+            routingStatus.setText("Seleciona um ponto em Portugal ou Espanha peninsular.");
+            return true;
+        }
+        if (origin == null) {
+            origin = selected;
+            routingStatus.setText(pointText("Partida",origin) + " • Toca no destino.");
+            return true;
+        }
+        if (origin.equals(selected)) {
+            routingStatus.setText("Escolhe um destino diferente da partida.");
+            return true;
+        }
+        destination = selected;
+        selecting = false;
+        final LatLng a = origin, b = destination;
+        final int request = ++routeGeneration;
+        routingStatus.setText("A calcular o percurso…");
+        routes.submit(() -> {
+            try {
+                RouteService.Result result = RouteService.fetch(BuildConfig.ROUTING_BASE,
+                    a.getLongitude(),a.getLatitude(),b.getLongitude(),b.getLatitude());
+                runOnUiThread(() -> {
+                    if (isDestroyed() || request != routeGeneration) return;
+                    currentRoute = result;
+                    gpsProgress=new Progress(result.path,result.maneuvers);
+                    followButton.setEnabled(gpsProgress.isUsable());
+                    map.getStyle(this::drawRoute);
+                    stepsButton.setEnabled(!result.steps.isEmpty());
+                    routingStatus.setText(String.format(new java.util.Locale("pt","PT"),
+                        "%.1f km • %d min estimados • sem trânsito em tempo real",
+                        result.distance / 1000, Math.round(result.duration / 60)));
+                });
+            } catch (Exception failure) {
+                runOnUiThread(() -> {
+                    if (isDestroyed() || request != routeGeneration) return;
+                    routingStatus.setText(failure instanceof RouteService.NoRoute
+                        ? "Não foi encontrada rota entre estes pontos."
+                        : failure instanceof RouteService.Unavailable && ((RouteService.Unavailable)failure).status==429
+                        ? "Limite temporário de rotas. Tenta mais tarde."
+                        : "Não foi possível calcular a rota. Tenta novamente.");
+                });
+            }
+        });
+        return true;
+    }
+    private String pointText(String name,LatLng point) {
+        return String.format(java.util.Locale.US,"%s %.4f, %.4f",name,point.getLatitude(),point.getLongitude());
+    }
+    private void drawRoute(Style style) {
+        String id = "ignispyro-route";
+        GeoJsonSource source = style.getSourceAs(id);
+        if (currentRoute == null) {
+            if (source != null) {
+                style.removeLayer(id);
+                style.removeSource(id);
+            }
+            return;
+        }
+        Feature feature = Feature.fromGeometry(LineString.fromJson(currentRoute.geometry));
+        if (source == null) {
+            style.addSource(new GeoJsonSource(id,feature));
+            style.addLayer(new LineLayer(id,id).withProperties(lineColor("#155DDC"),
+                lineWidth(6f),lineCap(org.maplibre.android.style.layers.Property.LINE_CAP_ROUND),lineJoin(org.maplibre.android.style.layers.Property.LINE_JOIN_ROUND)));
+        } else {
+            source.setGeoJson(feature);
+        }
+    }
+    private void toggleFollowing() {
+        if(tracking){stopFollowing("Seguimento GPS pausado."); return;}
+        if(!foreground||currentRoute==null||gpsProgress==null||!gpsProgress.isUsable())return;
+        if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION},GPS_PERMISSION);
+            return;
+        }
+        startFollowing();
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(code,permissions,results);
+        if(code!=GPS_PERMISSION || !foreground || currentRoute==null) return;
+        if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED) startFollowing();
+        else routingStatus.setText("O seguimento requer localização precisa em primeiro plano.");
+    }
+    private void startFollowing(){
+        if(!foreground||currentRoute==null) return;
+        gps=(LocationManager)getSystemService(LOCATION_SERVICE);
+        try {
+            if(gps==null||!gps.isProviderEnabled(LocationManager.GPS_PROVIDER)){
+                routingStatus.setText("Ativa a localização do telemóvel para seguir a rota.");
+                return;
+            }
+            tracking=true;
+            gps.requestLocationUpdates(LocationManager.GPS_PROVIDER,1000,0f,listener);
+            gpsUi.postDelayed(gpsTimeout,8500);
+            followButton.setText("Pausar GPS");
+            routingStatus.setText("A aguardar posição GPS. Começa junto da partida.");
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } catch(SecurityException|IllegalArgumentException ex) {
+            stopFollowing("GPS indisponível ou localização precisa não autorizada.");
+        }
+    }
+    private void stopFollowing(String status) {
+        tracking=false;
+        gpsUi.removeCallbacks(gpsTimeout);
+        if(gps!=null) {
+            try { gps.removeUpdates(listener); } catch(SecurityException ignored) {}
+            gps=null;
+        }
+        getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if(followButton!=null) followButton.setText("Seguir rota");
+        fix=null;
+        if(map!=null)map.getStyle(this::drawPosition);
+        if(status!=null&&routingStatus!=null)routingStatus.setText(status);
+    }
+    private void onFix(Location location){
+        if(!foreground||!tracking||gpsProgress==null||currentRoute==null)return;
+        long fixMs=location.getElapsedRealtimeNanos()/1_000_000;
+        long nowMs=SystemClock.elapsedRealtime();
+        Progress.Point position=new Progress.Point(location.getLongitude(),location.getLatitude());
+        int step=gpsProgress.update(position,location.hasAccuracy()?location.getAccuracy():Double.NaN,fixMs,nowMs);
+        if(step==Progress.UNRELIABLE) {
+            fix=null;
+            map.getStyle(this::drawPosition);
+            routingStatus.setText("GPS sem precisão suficiente. Instruções em pausa.");
+            return;
+        }
+        gpsUi.removeCallbacks(gpsTimeout);
+        gpsUi.postDelayed(gpsTimeout,Math.max(1,8500-(nowMs-fixMs)));
+        fix=position;
+        map.getStyle(this::drawPosition);
+        map.moveCamera(CameraUpdateFactory.newLatLng(new LatLng(position.lat,position.lon)));
+        if(step==Progress.OFF_ROUTE) routingStatus.setText("Fora do percurso ou longe da partida. Não há recálculo automático.");
+        else if(step==Progress.FINISHED) stopFollowing("Chegaste ao destino.");
+        else routingStatus.setText(currentRoute.steps.get(step));
+    }
+    private void drawPosition(Style style) {
+        String id="ignispyro-gps";
+        GeoJsonSource source=style.getSourceAs(id);
+        if(fix==null) {
+            if(source!=null){style.removeLayer(id);style.removeSource(id);}
+            return;
+        }
+        Feature feature=Feature.fromGeometry(Point.fromLngLat(fix.lon,fix.lat));
+        if(source==null){
+            style.addSource(new GeoJsonSource(id,feature));
+            style.addLayer(new CircleLayer(id,id).withProperties(circleColor("#1F78FF"),circleRadius(8f),
+                circleStrokeColor("#FFFFFF"),circleStrokeWidth(3f)));
+        } else source.setGeoJson(feature);
+    }
+    private void showSteps() {
+        if (currentRoute == null) return;
+        TextView list = new TextView(this);
+        list.setPadding(dp(24),dp(12),dp(24),dp(12));
+        list.setTextSize(16);
+        list.setText(android.text.TextUtils.join("\n\n",currentRoute.steps));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+        new AlertDialog.Builder(this).setTitle("Instruções do percurso")
+            .setView(scroll).setPositiveButton("Fechar",null).show();
+    }
     @Override public void onStart(){ super.onStart(); mapView.onStart(); }
-    @Override public void onResume(){ super.onResume(); mapView.onResume(); }
-    @Override public void onPause(){ mapView.onPause(); super.onPause(); }
+    @Override public void onResume(){ super.onResume(); foreground=true; mapView.onResume(); if(showTraffic)gpsUi.post(trafficRefresh); }
+    @Override public void onPause(){ foreground=false; gpsUi.removeCallbacks(trafficRefresh); if(tracking)stopFollowing("Seguimento em pausa. Toca em Seguir rota para retomar."); mapView.onPause(); super.onPause(); }
     @Override public void onStop(){ mapView.onStop(); super.onStop(); }
-    @Override public void onDestroy(){ mapView.onDestroy(); super.onDestroy(); }
+    @Override public void onDestroy(){ ++routeGeneration; routes.shutdownNow(); mapView.onDestroy(); super.onDestroy(); }
     @Override public void onLowMemory(){ super.onLowMemory(); mapView.onLowMemory(); }
     @Override public void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out); mapView.onSaveInstanceState(out); out.putBoolean("hybrid",hybrid);

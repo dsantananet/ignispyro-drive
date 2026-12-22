@@ -20,7 +20,10 @@ private struct MapCenter {
 }
 
 struct DriveView: View {
-    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var navigation = NativeNavigation()
+    @State private var showReport = false
+    @State private var reportType = "Estrada cortada"
     @State private var camera: MapCameraPosition = .region(MapCenter.iberia)
     @State private var hybrid = false
     @State private var editing = false
@@ -56,6 +59,12 @@ struct DriveView: View {
                     if let origin { Marker("Partida", coordinate: origin.placemark.coordinate).tint(.green) }
                     if let destination { Marker("Destino", coordinate: destination.placemark.coordinate).tint(.orange) }
                     if let route { MapPolyline(route.polyline).stroke(.blue, lineWidth: 6) }
+                    if let point = navigation.position {
+                        Annotation("A tua posição", coordinate: point) {
+                            Image(systemName: "location.circle.fill").font(.title2)
+                                .foregroundStyle(.white, .blue)
+                        }
+                    }
                 }
                 .mapStyle(hybrid ? .hybrid(elevation: .flat) : .standard(elevation: .flat))
                 .mapControls { MapCompass(); MapScaleView() }
@@ -79,20 +88,33 @@ struct DriveView: View {
                     }
                     .buttonStyle(.bordered).padding(8)
                 }
-                if let route {
+                if navigation.running {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(navigation.instruction).font(.headline)
+                        if let distance = navigation.distanceToStep {
+                            Text("\(Int(distance.rounded())) m").font(.subheadline)
+                        }
+                        HStack {
+                            Button(navigation.sound ? "Silenciar" : "Ativar voz") { navigation.sound.toggle() }
+                            Spacer()
+                            Button("Terminar") { navigation.stop() }.buttonStyle(.bordered)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                } else if let route {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(destination?.name ?? "Destino").font(.headline)
                         Text("\((route.distance / 1000).formatted(.number.precision(.fractionLength(1)))) km · \(max(1, Int((route.expectedTravelTime / 60).rounded()))) min estimados")
                             .font(.subheadline)
+                        if let warning = navigation.warning { Text(warning).font(.footnote).foregroundStyle(.red) }
+                        if navigation.finished { Text(navigation.instruction).font(.headline) }
                         HStack {
                             Button("Instruções") { showSteps = true }.buttonStyle(.bordered)
-                            Menu("Navegar") {
-                                Button("Mapas da Apple") { handoffApple() }
-                                Button("Google Maps") { handoff(.google) }
-                                Button("Waze") { handoff(.waze) }
+                            Button("Navegar aqui") {
+                                navigation.begin(route)
                             }.buttonStyle(.borderedProminent)
                             Spacer()
                         }
+                        Button("Preparar relato") { showReport = true }.font(.footnote)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                 }
@@ -101,6 +123,14 @@ struct DriveView: View {
             }
             .sheet(isPresented: $editing, onDismiss: { work?.cancel() }) { planner }
             .sheet(isPresented: $showSteps) { instructions }
+            .sheet(isPresented: $showReport) { report }
+            .onChange(of: navigation.position.map { "\($0.latitude),\($0.longitude)" }) { _, value in
+                guard navigation.running, value != nil, let point = navigation.position else { return }
+                focus(point.latitude, point.longitude, 0.016)
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background { navigation.pauseInBackground() }
+            }
         }
     }
 
@@ -126,8 +156,8 @@ struct DriveView: View {
                 .disabled(busy || originQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                           destinationQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Section {
-                    Text("A pré-visualização não substitui navegação em tempo real nem informação oficial sobre cortes. Não é necessário criar conta.")
-                    Text("As pesquisas e o cálculo de itinerários recorrem aos serviços de mapas da Apple. Ao escolher Navegar, os pontos são encaminhados para o serviço escolhido.")
+                    Text("A orientação GPS requer a app aberta. Confirma cortes com as fontes oficiais. Não é necessário criar conta.")
+                    Text("As pesquisas e o cálculo de itinerários recorrem aos serviços de mapas da Apple. Ao iniciares a orientação, a app usa o GPS do iPhone para acompanhar a rota.")
                 }.font(.footnote)
             }
             .navigationTitle("Planear rota")
@@ -175,6 +205,7 @@ struct DriveView: View {
             guard let first = result.routes.first else { throw DriveError.noRoute }
             origin = from
             destination = to
+            navigation.stop()
             route = first
             let rect = first.polyline.boundingMapRect
             let padding = max(max(rect.width, rect.height) * 0.20, 1_000)
@@ -204,36 +235,21 @@ struct DriveView: View {
         return item
     }
 
-    private func handoffApple() {
-        guard let origin, let destination else { return }
-        MKMapItem.openMaps(with: [origin, destination], launchOptions: [
-            MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving
-        ])
-    }
-
-    private enum Navigator { case google, waze }
-    private func handoff(_ navigator: Navigator) {
-        guard let origin, let destination else { return }
-        func pair(_ item: MKMapItem) -> String {
-            let point = item.placemark.coordinate
-            return "\(point.latitude),\(point.longitude)"
+    private var report: some View {
+        NavigationStack {
+            Form {
+                Picker("Ocorrência", selection: $reportType) {
+                    ForEach(["Estrada cortada", "Acidente", "Trânsito lento", "Perigo na via"], id: \.self) { Text($0) }
+                }
+                Text("Esta versão só prepara um relato para partilhares manualmente. Não envia alertas ao IGNISPYRO e não acrescenta a tua localização.")
+                    .font(.footnote)
+                ShareLink(item: "IgnisPyro Drive · Relato por confirmar: \(reportType)") {
+                    Label("Partilhar texto", systemImage: "square.and.arrow.up")
+                }
+            }
+            .navigationTitle("Relato local")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fechar") { showReport = false } } }
         }
-        var link = URLComponents()
-        link.scheme = "https"
-        if navigator == .google {
-            link.host = "www.google.com"
-            link.path = "/maps/dir/"
-            link.queryItems = [.init(name: "api", value: "1"),
-                               .init(name: "origin", value: pair(origin)),
-                               .init(name: "destination", value: pair(destination)),
-                               .init(name: "travelmode", value: "driving")]
-        } else {
-            link.host = "waze.com"
-            link.path = "/ul"
-            link.queryItems = [.init(name: "ll", value: pair(destination)),
-                               .init(name: "navigate", value: "yes")]
-        }
-        if let url = link.url { openURL(url) }
     }
 }
 

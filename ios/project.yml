@@ -19,6 +19,7 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: IgnisPyro Drive
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: O IgnisPyro Drive usa a tua posição para acompanhar a rota quando inicias a navegação.
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

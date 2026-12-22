@@ -1,6 +1,16 @@
 name: Native apps validation
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - desenvolvimento/navegacao-interna
+    paths:
+      - "android/**"
+      - "ios/**"
+      - ".github/workflows/native-ci.yml"
+concurrency:
+  group: native-apps-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -24,6 +34,20 @@ jobs:
       - name: Build and lint native APK
         working-directory: android
         run: gradle --no-daemon assembleDebug lintDebug
+      - name: Verify release configuration is fail-closed
+        working-directory: android
+        shell: bash
+        run: |
+          verify_rejected() {
+            if gradle --no-daemon :app:verifyReleaseRouting "$@" > release-preflight.log 2>&1; then
+              echo 'Invalid release configuration was accepted.'
+              return 1
+            fi
+            grep -F 'Release requires a valid HTTPS driveRoutingBase.' release-preflight.log
+          }
+          verify_rejected -PdriveRoutingBase=
+          verify_rejected -PdriveRoutingBase=https://router.project-osrm.org
+          gradle --no-daemon :app:verifyReleaseRouting -PdriveRoutingBase=https://drive.ignispyro.pt
       - uses: actions/upload-artifact@v4
         with:
           name: ignispyro-drive-android-debug

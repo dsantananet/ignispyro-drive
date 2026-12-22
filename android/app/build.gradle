@@ -1,13 +1,17 @@
+import groovy.json.JsonOutput
 plugins { id 'com.android.application' }
+def routeBase = providers.gradleProperty('driveRoutingBase').orElse('').get()
 android {
+    buildFeatures { buildConfig true }
     namespace 'pt.ignispyro.drive'
     compileSdk 35
     defaultConfig {
         applicationId 'pt.ignispyro.drive'
         minSdk 23
         targetSdk 34
-        versionCode 1
-        versionName '0.1.0'
+        buildConfigField 'String', 'ROUTING_BASE', JsonOutput.toJson(routeBase)
+        versionCode 3
+        versionName '0.3.0'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -15,3 +19,25 @@ android {
     }
 }
 dependencies { implementation 'org.maplibre.gl:android-sdk:11.11.0' }
+
+def verifyReleaseRouting = tasks.register('verifyReleaseRouting') {
+    group = 'verification'
+    description = 'Requires an explicit HTTPS routing base for release builds.'
+    doLast {
+        def endpoint
+        try {
+            endpoint = new java.net.URI(routeBase)
+        } catch (java.net.URISyntaxException ignored) {
+            throw new GradleException('Release requires a valid HTTPS driveRoutingBase.')
+        }
+        def host = endpoint.host?.toLowerCase(java.util.Locale.ROOT)
+        def demoHosts = ['router.project-osrm.org', 'routing.openstreetmap.de', 'valhalla1.openstreetmap.de']
+        if (endpoint.scheme != 'https' || !host || !host.contains('.') ||
+            host == 'localhost' || host.endsWith('.localhost') || host.endsWith('.invalid') ||
+            host.endsWith('.test') || host.endsWith('.local') || demoHosts.contains(host) ||
+            (endpoint.rawPath && endpoint.rawPath != '/') || endpoint.rawUserInfo != null || endpoint.rawQuery != null || endpoint.rawFragment != null) {
+            throw new GradleException('Release requires a valid HTTPS driveRoutingBase.')
+        }
+    }
+}
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach { dependsOn(verifyReleaseRouting) }
