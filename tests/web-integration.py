@@ -38,13 +38,13 @@ with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Server,directory=str(
  page.goto(base+'/',wait_until='domcontentloaded')
  expect(page.locator('.maplibregl-canvas')).to_be_visible(timeout=20000)
  page.wait_for_function('navigator.serviceWorker.controller !== null')
+ page.locator('#open-route').click()
  page.locator('#origin').fill('40.4,-3.7');page.locator('#destination').fill('39.8,-7.5')
  page.get_by_role('button',name='Calcular itinerário').click()
  expect(page.locator('#route-instructions li')).to_have_count(3)
  expect(page.locator('#route-status')).to_contain_text('estimativa sem trânsito')
  page.locator('#start-navigation').click()
  expect(page.locator('.nav-gps')).to_be_visible()
- page.locator('#map-picker summary').click()
  page.locator('#hybrid').click()
  expect(page.locator('#hybrid')).to_have_attribute('aria-pressed','true')
  expect(page.locator('.nav-gps')).to_be_visible()
@@ -70,7 +70,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Server,directory=str(
   page.locator('.maplibregl-ctrl-zoom-in').click();page.wait_for_timeout(350)
  expect(page.locator('#traffic-status')).to_have_attribute('data-state','unavailable',timeout=20000)
  assert state['flow']>0
- page.locator('#map-picker summary').click();page.locator('#show-live-incidents').check()
+ page.locator('#open-options').click();page.locator('#show-live-incidents').check()
  expect(page.locator('#incident-status')).to_have_attribute('data-state','unavailable',timeout=20000)
  assert state['incidents']>0
  state['version']=2
@@ -80,9 +80,11 @@ with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Server,directory=str(
  expect(page.locator('#route-instructions li')).to_have_count(3)
  page.locator('#stop-navigation').click();page.locator('#clear-route').click()
  expect(page.locator('#update-drive')).to_be_enabled()
- page.locator('#update-drive').click()
+ with page.expect_navigation(wait_until='domcontentloaded'):
+  page.locator('#update-drive').click()
  expect(page.locator('#update-drive')).to_be_hidden()
  state['route_status']=503
+ page.locator('#open-route').click()
  page.locator('#origin').fill('40.4,-3.7');page.locator('#destination').fill('39.8,-7.5')
  page.get_by_role('button',name='Calcular itinerário').click()
  expect(page.locator('#route-status')).to_contain_text('ainda não está disponível')

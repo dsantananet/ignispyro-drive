@@ -41,3 +41,74 @@
 .free-map-tools{position:absolute;z-index:1100;bottom:.6rem;left:.55rem;display:flex;flex-wrap:wrap;gap:.22rem;max-width:calc(100% - 3.2rem)}
 .free-map-tools button{min-height:44px;padding:.25rem .4rem;font-size:.81rem;background:#fff;border:1px solid #142c3d66;color:#142c3d;box-shadow:0 2px 6px #0002}
 .free-map-tools #free-map-follow[aria-pressed=true]{color:white;background:#166b43;border-color:#166b43}
+/* Map-first surface: the map and its essential controls stay ahead of the detailed controls. */
+.sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip-path:inset(50%);white-space:nowrap;border:0!important}
+.top{min-height:54px;padding:.32rem max(.7rem, env(safe-area-inset-left));gap:.5rem}
+.top .official-brand{width:111px;height:36px;border-radius:.42rem;padding:.15rem .26rem}
+.top .product{font-size:1.04rem;letter-spacing:0;margin:0}
+.top .drive-brand img{width:27px;height:27px}
+main{max-width:1400px;padding:.55rem .65rem}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem;align-items:start}
+.traffic.map-first{padding:.45rem;background:#fff;border-radius:.82rem;min-width:0}
+.map-first .map{height:clamp(345px,66svh,690px);border-radius:.65rem}
+.drive-dock{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.35rem;margin:0 0 .45rem}
+.drive-dock>button{padding:.25rem .4rem;font-size:clamp(.79rem,3.2vw,.96rem);min-width:0;min-height:44px}
+.drive-dock>button[disabled]{opacity:.60}
+.drive-dock #free-start{color:#145c3d;background:#e8f7ef;border-color:#76b59a}
+.drive-dock #free-stop{color:#843239;background:#fff4f3;border-color:#d5a5a9}
+.drive-dock #open-options[aria-expanded=true]{background:#e8f7ef}
+.basemap-switch{position:absolute;z-index:1100;top:.50rem;left:.50rem;display:flex;gap:.12rem;padding:.12rem;background:#fff;border:1px solid #142c3d40;border-radius:.60rem;box-shadow:0 2px 6px #0001}
+.basemap-switch button{min-height:44px;padding:.1rem .49rem;color:#354b55;background:transparent;border:0;border-radius:.46rem;font-size:.81rem;font-weight:650}
+.basemap-switch button[aria-pressed=true]{color:white;background:#166b43}
+.basemap-switch button:focus-visible{outline-offset:-3px}
+.map-first .maplibregl-ctrl-group button,.map-first .leaflet-control-zoom a{width:44px;height:44px;min-height:44px;line-height:44px}
+.map-first .leaflet-control-attribution{max-width:calc(100% - 6px);white-space:normal;line-height:1.2}
+.attribution-bar{min-height:34px;display:flex;gap:.12rem .45rem;align-items:center;flex-wrap:wrap;font-size:.75rem;color:#394f58;padding:.12rem .20rem}
+.attribution-bar a{font-size:inherit;color:#145c3d;min-height:0}
+.attribution-bar button{margin-left:auto;font-size:.76rem;min-height:44px;padding:.12rem .42rem;font-weight:650;background:#f8fbfa;color:#145c3d;border:1px solid #d5e0dc}
+.map-state{display:flex;align-items:flex-start;gap:.22rem .35rem;flex-wrap:wrap;padding:.1rem .2rem .35rem}
+.map-state p{margin:0;overflow-wrap:anywhere;line-height:1.25;font-size:.74rem;background:#eef3f6;color:#314a5b;padding:.29rem .40rem;border-radius:.4rem;font-weight:650}
+.map-state #traffic-status[data-state=visible]{background:#e6f4ea;color:#1d603a}
+.map-state #traffic-status[data-state=unavailable],.map-state #traffic-status[data-state=partial]{background:#fff0df;color:#763b0a}
+.map-state #community-map-status{background:#fff0df;color:#763b0a}
+.drive-sidebar{display:grid;gap:.5rem;min-width:0}
+.drive-panel{min-width:0;background:#fff;border:1px solid #d8e4e6;padding:0 .7rem;border-radius:.65rem;box-shadow:none}
+.drive-panel>summary,.quick-examples>summary,.compact-instructions>summary{cursor:pointer;min-height:44px;display:flex;justify-content:space-between;align-items:center;gap:.30rem;font-size:.91rem;font-weight:725;list-style:none;padding-inline:.1rem;color:#173b33}
+.drive-panel>summary::after,.quick-examples>summary::after,.compact-instructions>summary::after{content:"＋";color:#166b43;font-size:1rem}
+.drive-panel[open]>summary::after,.quick-examples[open]>summary::after,.compact-instructions[open]>summary::after{content:"−"}
+.drive-panel summary::-webkit-details-marker{display:none}
+.drive-panel summary:focus-visible,.compact-instructions summary:focus-visible{outline:2px solid #db841c;outline-offset:-2px;border-radius:.35rem}
+.drive-panel[open]{padding-bottom:.65rem}
+#route-options>form{margin-top:.25rem}
+#open-route:focus-visible,#open-options:focus-visible{outline-offset:-2px}
+#in-app-nav{margin:0 0 .45rem;padding:.30rem .38rem;background:#f0f7f4;border:1px solid #cdddce;border-radius:.60rem;display:flex;flex-wrap:wrap;gap:.27rem;align-items:center}
+#in-app-nav #nav-title{font-size:1rem;margin:0}
+#in-app-nav #route-status{width:100%;margin:0;font-size:.90rem;line-height:1.30}
+#in-app-nav button{padding:.22rem .38rem;font-size:.83rem}
+#in-app-nav .compact-instructions{min-width:100%;margin:0;order:5}
+#in-app-nav .compact-instructions>summary{min-height:44px}
+#in-app-nav .compact-instructions:not([open])>summary{min-height:44px;margin-bottom:-.15rem}
+.drive-panel fieldset{margin:.5rem 0 0;padding:.22rem .42rem .45rem;min-width:0;border:1px solid #d8e4e6;border-radius:.55rem}
+.drive-panel fieldset>legend{font-size:.87rem;font-weight:720}
+.drive-panel .map-area select,.free-setup select{font:inherit;background:#fff;color:#142c3d;border:1px solid #aebfc2;min-height:44px;border-radius:.5rem;padding:.25rem .35rem;max-width:100%}
+.map-layers .show-ip,.community-actions .show-ip{display:flex;gap:.40rem;align-items:center;min-height:44px;font-size:.88rem;margin:0}
+.map-layers input[type=checkbox]{width:1.15rem;height:1.15rem}
+.free-setup label{font-size:.88rem;margin:.3rem .4rem .3rem 0;display:inline-block}
+.free-setup select{width:auto}
+.drive-panel .community{margin-top:.65rem;padding-top:.45rem}
+.drive-panel .community h2{font-size:1.05rem}
+.drive-panel .community .notice,.free-setup .small{font-size:.84rem;margin-top:.30rem}
+#map-sources{margin-top:.23rem}
+.map-first .free-map-tools{bottom:1.45rem}
+footer{flex-wrap:wrap;gap:.2rem .6rem;font-size:.76rem;padding:.45rem .8rem 1rem}
+@media(min-width:761px){
+ .top{max-width:1400px;padding-inline:1.1rem}
+ main{padding:.75rem 1rem}
+ .workspace{grid-template-columns:minmax(0,1fr) minmax(245px,27%);gap:.7rem}
+ .map-first .map{height:clamp(475px,73svh,920px)}
+ .drive-dock{max-width:440px}
+}
+@media(max-width:365px){
+ .attribution-bar{font-size:.70rem;gap:.05rem .30rem}
+ .map-first .free-map-tools{max-width:calc(100% - 1rem)}
+}

@@ -58,6 +58,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Server,directory=str(
   page.add_init_script('''window.gpsReads=0; const g=navigator.geolocation; const read=g.getCurrentPosition.bind(g); g.getCurrentPosition=(...args)=>{window.gpsReads++;read(...args)};''')
   page.goto(base+'/',wait_until='domcontentloaded')
   at=lambda name:page.locator('#'+name)
+  at('open-options').click()
   expect(at('community-open')).to_be_enabled(timeout=20000)
   assert not state['gets'] and not state['posts'] and page.evaluate('gpsReads')==0
   zoom=page.locator('.leaflet-control-zoom-in' if fallback else '.maplibregl-ctrl-zoom-in')
@@ -119,6 +120,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Server,directory=str(
   at('community-send').click();expect(at('community-status')).to_contain_text('Já existe um relato semelhante')
   expect(at('community-delete')).to_be_hidden()
   assert not state['routes']
+  at('open-route').click()
   at('origin').fill('39.82001,-7.49001');at('destination').fill('39.8,-7.65')
   page.get_by_role('button',name='Calcular itinerário').click()
   expect(at('start-navigation')).to_be_visible(timeout=20000)

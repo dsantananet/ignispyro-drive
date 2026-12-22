@@ -3,38 +3,74 @@
 <meta name="theme-color" content="#0a1f33"><meta name="description" content="Planeia uma viagem e segue o itinerário no mapa IGNISPYRO Drive.">
 <title>IGNISPYRO Drive · Mobilidade</title><link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="./apple-touch-icon.png"><link rel="stylesheet" href="./vendor/maplibre-gl.css"><link rel="stylesheet" href="./vendor/leaflet.css"><script defer src="./vendor/leaflet.js"></script><link rel="stylesheet" href="./drive.css"><script defer src="./vendor/maplibre-gl-csp.js"></script><script type="module" src="./drive.mjs"></script>
 </head><body>
-<header><div class="top"><img class="official-brand" src="./ignispyro-logo.webp" alt="IGNISPYRO" width="157" height="50"><div class="drive-brand"><img width="34" height="34" src="./icon.svg" alt=""><p class="product">Drive <span> / Mobilidade</span></p></div><p class="mode">Versão inicial</p></div></header>
-<main><div class="workspace"><section class="plan" aria-labelledby="title"><p class="eyebrow">01 / PLANEADOR</p><h1 id="title">Para onde vais?</h1><p class="lead">Escolhe uma localidade ou escreve coordenadas para calcular o itinerário no mapa.</p>
-<form id="route"><label for="origin">Partida <span>opcional</span></label><div class="row"><input id="origin" name="origin" list="iberia-places" placeholder="O mapa pode usar a tua localização" maxlength="160" autocomplete="off"><button type="button" class="secondary" id="loc">Usar GPS</button></div><label for="destination">Destino</label><input id="destination" name="destination" list="iberia-places" placeholder="Localidade ou coordenadas" maxlength="160" required autocomplete="off">
-<div class="quick" aria-label="Destinos de exemplo"><button type="button" data-place="Castelo Branco, Portugal">Castelo Branco</button><button type="button" data-place="Fundão, Portugal">Fundão</button><button type="button" data-place="Badajoz, Espanha">Badajoz</button><button type="button" data-place="Madrid, Espanha">Madrid</button></div>
-<datalist id="iberia-places"></datalist><p id="gps-status" role="status"></p><button class="primary" type="submit">Calcular itinerário</button></form>
-<div id="in-app-nav" hidden aria-labelledby="nav-title"><h2 id="nav-title">Itinerário IGNISPYRO Drive</h2><p id="route-status" role="status"></p><ol id="route-instructions"></ol><p class="small">Orientação em primeiro plano. Respeita a sinalização e para em segurança antes de interagir.</p><button id="start-navigation" type="button" class="primary" hidden>Iniciar orientação GPS</button><button id="stop-navigation" type="button" class="secondary" hidden>Parar orientação</button><button id="clear-route" type="button" class="secondary" hidden>Limpar itinerário</button></div>
-<section class="free-gps" aria-labelledby="free-gps-title">
- <p class="eyebrow">MODO SEM DESTINO</p><h2 id="free-gps-title">Acompanhamento GPS livre</h2>
- <p class="notice">Vê a tua posição no mapa sem calcular uma rota. Ativa e ajusta este modo antes de conduzir. O mapa começa a seguir-te; podes pausar o seguimento.</p>
- <label for="free-vehicle">Símbolo do veículo</label>
- <select id="free-vehicle"><option value="car">Carro</option><option value="motorcycle">Mota</option><option value="van">Carrinha</option><option value="truck">Camião</option></select>
- <p class="small">O símbolo é apenas visual. Não muda itinerários nem lhes aplica restrições de veículo.</p>
- <div class="free-gps-actions">
-  <button class="primary" type="button" id="free-start" disabled>Iniciar GPS livre</button>
-  <button class="secondary" type="button" id="free-stop" hidden>Parar GPS livre</button>
-  <button class="secondary" type="button" id="free-follow" aria-pressed="false" hidden>Seguir no mapa</button>
-  <button class="secondary" type="button" id="free-recenter" hidden disabled>Recentrar</button>
- </div>
- <p id="free-status" class="notice" role="status">A aguardar pelo mapa.</p>
- <p class="small">O navegador usa a localização apenas enquanto este modo está ativo. A posição é processada no dispositivo, sem enviar coordenadas ao serviço de rotas nem guardar um trajeto. O mapa pede mosaicos da área mostrada. Se o navegador permitir, o ecrã fica ligado enquanto usas este modo.</p>
-</section>
 
+<header><div class="top"><img class="official-brand" src="./ignispyro-logo.webp" alt="IGNISPYRO" width="157" height="50"><div class="drive-brand"><img width="30" height="30" src="./icon.svg" alt=""><h1 class="product">Drive</h1></div></div></header>
+<main><div class="workspace">
+<section class="traffic map-first" aria-labelledby="traffic-title">
+ <h2 class="sr-only" id="traffic-title">Mapa de navegação</h2>
+ <nav class="drive-dock" aria-label="Controlos principais">
+  <button type="button" class="primary" id="open-route" aria-controls="route-options" aria-expanded="false">Navegar</button>
+  <button type="button" class="secondary" id="free-start" disabled>GPS livre</button>
+  <button type="button" class="secondary" id="free-stop" hidden>Parar GPS</button>
+  <button type="button" class="secondary" id="open-options" aria-controls="map-picker" aria-expanded="false">Opções</button>
+ </nav>
+ <div id="in-app-nav" tabindex="-1" hidden aria-labelledby="nav-title"><h2 id="nav-title">Itinerário</h2><p id="route-status" role="status"></p><details class="compact-instructions"><summary>Instruções</summary><ol id="route-instructions"></ol><p class="small">Orientação em primeiro plano. Para em segurança antes de interagir.</p></details><button id="start-navigation" type="button" class="primary" hidden>Iniciar orientação GPS</button><button id="stop-navigation" type="button" class="secondary" hidden>Parar orientação</button><button id="clear-route" type="button" class="secondary" hidden>Limpar itinerário</button></div>
+ <div class="map-frame">
+  <div class="map" id="drive-map" role="region" aria-label="Mapa interativo de mobilidade"></div>
+  <div class="basemap-switch" role="group" aria-label="Mapa de base">
+   <button type="button" id="streets" aria-pressed="true" aria-label="Ruas OpenStreetMap">Ruas OSM</button>
+   <button type="button" id="hybrid" aria-pressed="false" aria-label="Híbrido: fotografia aérea com ruas">Híbrido</button>
+  </div>
+  <div id="free-map-tools" class="free-map-tools" aria-label="Controlo do GPS livre no mapa" hidden><button type="button" class="secondary" id="free-map-follow" aria-pressed="false">Seguir</button><button type="button" class="secondary" id="free-map-center">Recentrar</button><button type="button" class="secondary" id="free-map-stop">Parar GPS</button></div>
+ </div>
+ <div class="attribution-bar" aria-label="Créditos cartográficos">
+  <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
+  <span id="visible-ortho-credit" hidden>Imagem: DGT · IGN · iRIG · EOX</span>
+  <a id="visible-tomtom-credit" href="https://www.tomtom.com/legal/" target="_blank" rel="noopener noreferrer">© TomTom</a>
+  <button type="button" id="open-sources" aria-controls="map-sources" aria-expanded="false">Fontes</button>
+ </div>
+ <div class="map-state" aria-label="Estado do GPS e do trânsito">
+  <p id="free-status" class="notice" role="status">A aguardar pelo mapa.</p>
+  <p class="not-live" id="traffic-status" role="status">Trânsito não verificado</p>
+  <p class="notice" id="incident-status" role="status" hidden></p>
+  <p class="notice" id="community-map-status" role="status" hidden></p>
+ </div>
+ <p class="notice sr-only" role="status" id="map-status">A carregar mapa de ruas…</p>
+ <details id="map-sources" class="drive-panel">
+  <summary>Legenda e fontes</summary>
+  <ul class="legend" aria-label="Legenda de trânsito"><li><i class="free"></i>A fluir</li><li><i class="slow"></i>Abrandamento</li><li><i class="moderate"></i>Congestão moderada</li><li><i class="heavy"></i>Congestão forte</li><li><i class="closed"></i>Corte confirmado</li><li><i class="unknown"></i>Sem dados</li></ul>
+  <p class="notice">As linhas azuis mostram a rede oficial, não o trânsito. A ausência de cor não indica via livre. Os incêndios em tempo real não estão ligados.</p>
+  <p class="map-source"><a href="https://openfreemap.org/quick_start/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> · OpenMapTiles · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> · Rede rodoviária nacional: <a href="https://dados.gov.pt/pt/datasets/rede-rodoviaria-nacional/" target="_blank" rel="noopener noreferrer">Infraestruturas de Portugal (PT)</a>, CC BY 4.0; <a href="https://mapas.fomento.gob.es/arcgis/rest/services/Hermes/HERMES_CARRETERAS/MapServer/89" target="_blank" rel="noopener noreferrer">HERMES, Ministerio de Transportes y Movilidad Sostenible (ES)</a>, <a href="https://nap.transportes.gob.es/licencia-datos" target="_blank" rel="noopener noreferrer">licença de dados abertos</a>. Geometrias simplificadas. · Híbrido: <a href="https://www.dgterritorio.gov.pt/novo-catalogo-de-ortofotos-de-portugal-continental-no-centro-de-dados-da-dgt" target="_blank" rel="noopener noreferrer">DGT, ortofotos 2025</a> (continente), CC BY 4.0; <a href="https://pnoa.ign.es/pnoa-imagen/visualizadores-y-servicios-web" target="_blank" rel="noopener noreferrer">IGN Espanha, PNOA</a>, CC BY 4.0; <a href="https://snig.dgterritorio.gov.pt/rndg/srv/api/records/08c3bd64-ccd2-4bde-a8b2-b915bff64dd9" target="_blank" rel="noopener noreferrer">DROTe/iRIG Madeira, ortofotos 2023</a>. Açores e zonas sem ortofoto: <a href="https://cloudless.eox.at/pricing" target="_blank" rel="noopener noreferrer">EOxCloudless</a> · EOX IT Services GmbH (dados Copernicus Sentinel 2016 modificados), CC BY 4.0. Localidades: <a href="https://www.geonames.org/export/" target="_blank" rel="noopener noreferrer">GeoNames</a>, CC BY 4.0.</p>
+ </details>
 </section>
-<section class="traffic" aria-labelledby="traffic-title"><div class="maphead"><div><p class="eyebrow">02 / CONDIÇÕES NA ESTRADA</p><h2 id="traffic-title">Mapa de navegação</h2></div><span class="not-live" id="traffic-status" role="status">Trânsito não verificado</span></div>
-<div class="map-frame"><div class="map" id="drive-map" role="region" aria-label="Mapa interativo de mobilidade"></div><details class="map-picker" id="map-picker"><summary aria-label="Escolher mapa"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 4 9 5 9-5M3 16l9 5 9-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg> Mapas</summary><div class="map-picker-panel"><div class="map-buttons" aria-label="Tipo de mapa"><button class="secondary" type="button" id="streets" aria-pressed="true">Ruas OSM</button><button class="secondary" type="button" id="hybrid" aria-pressed="false">Híbrido · fotografia aérea</button><label class="show-ip"><input type="checkbox" id="show-ip" checked> Estradas oficiais PT/ES</label><label class="show-ip"><input type="checkbox" id="show-live-traffic" checked> Trânsito TomTom</label><label class="show-ip"><input type="checkbox" id="show-live-incidents"> Incidentes TomTom</label></div>
-<div class="map-area"><label for="view-region">Vista do mapa</label><select id="view-region"><option value="iberia">Península Ibérica</option><option value="pt">Portugal continental</option><option value="es">Espanha peninsular</option><option value="az">Açores</option><option value="md">Madeira</option><option value="ib">Baleares</option><option value="ic">Canárias</option></select></div></div></details><div id="free-map-tools" class="free-map-tools" aria-label="Controlo do GPS livre no mapa" hidden><button type="button" class="secondary" id="free-map-follow" aria-pressed="false">Seguir</button><button type="button" class="secondary" id="free-map-center">Recentrar</button><button type="button" class="secondary" id="free-map-stop">Parar GPS</button></div></div>
-<p class="notice" id="incident-status" role="status" hidden></p><p class="notice" role="status" id="map-status">A carregar mapa de ruas…</p>
-<p class="map-source"><a href="https://openfreemap.org/quick_start/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> · OpenMapTiles · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> · Rede rodoviária nacional: <a href="https://dados.gov.pt/pt/datasets/rede-rodoviaria-nacional/" target="_blank" rel="noopener noreferrer">Infraestruturas de Portugal (PT)</a>, CC BY 4.0; <a href="https://mapas.fomento.gob.es/arcgis/rest/services/Hermes/HERMES_CARRETERAS/MapServer/89" target="_blank" rel="noopener noreferrer">HERMES, Ministerio de Transportes y Movilidad Sostenible (ES)</a>, <a href="https://nap.transportes.gob.es/licencia-datos" target="_blank" rel="noopener noreferrer">licença de dados abertos</a>. Geometrias simplificadas. · Híbrido: <a href="https://www.dgterritorio.gov.pt/novo-catalogo-de-ortofotos-de-portugal-continental-no-centro-de-dados-da-dgt" target="_blank" rel="noopener noreferrer">DGT, ortofotos 2025</a> (continente), CC BY 4.0; <a href="https://pnoa.ign.es/pnoa-imagen/visualizadores-y-servicios-web" target="_blank" rel="noopener noreferrer">IGN Espanha, PNOA</a>, CC BY 4.0; <a href="https://snig.dgterritorio.gov.pt/rndg/srv/api/records/08c3bd64-ccd2-4bde-a8b2-b915bff64dd9" target="_blank" rel="noopener noreferrer">DROTe/iRIG Madeira, ortofotos 2023</a>. Açores e zonas sem ortofoto: <a href="https://cloudless.eox.at/pricing" target="_blank" rel="noopener noreferrer">EOxCloudless</a> · EOX IT Services GmbH (dados Copernicus Sentinel 2016 modificados), CC BY 4.0. Localidades: <a href="https://www.geonames.org/export/" target="_blank" rel="noopener noreferrer">GeoNames</a>, CC BY 4.0.</p>
-<ul class="legend" aria-label="Legenda de trânsito"><li><i class="free"></i>A fluir</li><li><i class="slow"></i>Abrandamento</li><li><i class="moderate"></i>Congestão moderada</li><li><i class="heavy"></i>Congestão forte</li><li><i class="closed"></i>Corte confirmado</li><li><i class="unknown"></i>Sem dados</li></ul>
-<p class="notice">As linhas azuis mostram a rede nacional portuguesa e a rede estatal espanhola. As restantes vias constam do OpenStreetMap. As linhas da rede oficial não indicam trânsito. A ausência de cor não indica via livre. Os incêndios em tempo real não estão ligados.</p>
-<section class="community" aria-labelledby="community-title">
- <div class="community-head"><div><p class="eyebrow">03 / INFORMAÇÃO DA COMUNIDADE</p><h2 id="community-title">Alertas da comunidade</h2></div><span class="community-tag">Por confirmar</span></div>
+<aside class="drive-sidebar" aria-label="Planeamento e opções">
+ <details class="drive-panel plan" id="route-options">
+  <summary>Planear rota</summary>
+  <p class="notice">Escolhe uma localidade ou escreve coordenadas.</p>
+  <form id="route"><label for="origin">Partida <span>opcional</span></label><div class="row"><input id="origin" name="origin" list="iberia-places" placeholder="Localidade ou coordenadas" maxlength="160" autocomplete="off"><button type="button" class="secondary" id="loc">Usar GPS</button></div><label for="destination">Destino</label><input id="destination" name="destination" list="iberia-places" placeholder="Localidade ou coordenadas" maxlength="160" required autocomplete="off">
+<details class="quick-examples"><summary>Destinos de exemplo</summary><div class="quick" aria-label="Destinos de exemplo"><button type="button" data-place="Castelo Branco, Portugal">Castelo Branco</button><button type="button" data-place="Fundão, Portugal">Fundão</button><button type="button" data-place="Badajoz, Espanha">Badajoz</button><button type="button" data-place="Madrid, Espanha">Madrid</button></div></details>
+<datalist id="iberia-places"></datalist><p id="gps-status" role="status"></p><button class="primary" type="submit">Calcular itinerário</button></form>
+ </details>
+ <details class="drive-panel" id="map-picker">
+  <summary>Opções do mapa</summary>
+  <div class="panel-body">
+   <div class="map-area"><label for="view-region">Vista do mapa</label><select id="view-region"><option value="iberia">Península Ibérica</option><option value="pt">Portugal continental</option><option value="es">Espanha peninsular</option><option value="az">Açores</option><option value="md">Madeira</option><option value="ib">Baleares</option><option value="ic">Canárias</option></select></div>
+   <fieldset class="map-layers"><legend>Camadas</legend>
+    <label class="show-ip"><input type="checkbox" id="show-ip" checked> Estradas oficiais PT/ES</label>
+    <label class="show-ip"><input type="checkbox" id="show-live-traffic" checked> Trânsito TomTom</label>
+    <label class="show-ip"><input type="checkbox" id="show-live-incidents"> Incidentes TomTom</label>
+   </fieldset>
+   <fieldset class="free-setup"><legend>GPS livre</legend>
+    <label for="free-vehicle">Símbolo do veículo</label>
+    <select id="free-vehicle"><option value="car">Carro</option><option value="motorcycle">Mota</option><option value="van">Carrinha</option><option value="truck">Camião</option></select>
+    <p class="small">O símbolo é apenas visual. Ativa o GPS antes de conduzir. O seguimento não guarda o trajeto nem envia coordenadas ao serviço de rotas. O mapa pede mosaicos da área mostrada. Se possível, o ecrã fica ligado.</p>
+    <div class="free-gps-actions">
+     <button class="secondary" type="button" id="free-follow" aria-pressed="false" hidden>Seguir no mapa</button>
+     <button class="secondary" type="button" id="free-recenter" hidden disabled>Recentrar</button>
+    </div>
+   </fieldset>
+   <section class="community" aria-labelledby="community-title">
+ <div class="community-head"><div><h2 id="community-title">Alertas da comunidade</h2></div><span class="community-tag">Por confirmar</span></div>
  <p class="notice">Relatos de utilizadores, separados dos dados TomTom. Podem estar incorretos, expiram ao fim de 60 minutos e não mudam automaticamente a rota.</p>
  <div class="community-actions"><label class="show-ip"><input type="checkbox" id="show-community" disabled> Mostrar alertas no mapa</label><button class="secondary" type="button" id="community-open" disabled>Reportar ocorrência</button></div>
  <p class="notice" role="status" id="community-feed-status">A aguardar pelo mapa.</p>
@@ -56,5 +92,7 @@
  <p class="notice" role="status" id="community-status"></p>
  <button class="secondary" type="button" id="community-delete" hidden>Retirar o meu último alerta</button>
 </section>
-
-</section></div></main><footer><div>IGNISPYRO Drive <span> · </span> O mapa pede mosaicos da área mostrada. Ao pedir um itinerário, a partida e o destino são enviados ao serviço de rotas. A posição durante a orientação é processada no dispositivo.</div><p id="update-status" role="status" hidden></p><button id="update-drive" class="secondary" type="button" hidden>Atualizar aplicação</button><button id="install" type="button" class="secondary" hidden>Instalar versão web no telemóvel</button><p class="small"><a href="https://github.com/dsantananet/ignispyro-drive/releases/download/v0.3.3-beta.1/IGNISPYRO-Drive-0.3.3-beta.1.apk" target="_blank" rel="noopener noreferrer">Descarregar APK Android 0.3.3 beta 1 (pré-lançamento assinado)</a> · Ainda não está na Google Play.</p></footer></body></html>
+  </div>
+ </details>
+</aside>
+</div></main><footer><div>IGNISPYRO Drive <span> · </span> O mapa pede mosaicos da área mostrada. Ao pedir um itinerário, a partida e o destino são enviados ao serviço de rotas. A posição durante a orientação é processada no dispositivo.</div><p id="update-status" role="status" hidden></p><button id="update-drive" class="secondary" type="button" hidden>Atualizar aplicação</button><button id="install" type="button" class="secondary" hidden>Instalar versão web no telemóvel</button><p class="small"><a href="https://github.com/dsantananet/ignispyro-drive/releases/download/v0.3.4-beta.1/IGNISPYRO-Drive-0.3.4-beta.1.apk" target="_blank" rel="noopener noreferrer">Descarregar APK Android 0.3.4 beta 1 (pré-lançamento assinado)</a> · Ainda não está na Google Play.</p></footer></body></html>

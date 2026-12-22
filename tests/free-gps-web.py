@@ -45,12 +45,13 @@ with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Server,directory=str(
   at=lambda name:page.locator('#'+name)
   expect(at('free-start')).to_be_enabled(timeout=20000)
   assert page.evaluate('gpsMock.watches')==0 and page.evaluate('gpsMock.once')==0
+  at('open-options').click()
   at('free-vehicle').select_option('motorcycle')
   at('community-open').click();at('community-stopped').check()
   at('free-start').click()
   expect(at('community-form')).to_be_hidden()
   expect(at('community-open')).to_be_disabled()
-  expect(page.get_by_role('button',name='Calcular itinerário')).to_be_disabled()
+  expect(page.locator('#route button[type=submit]')).to_be_disabled()
   assert page.evaluate('gpsMock.watches')==1 and page.evaluate('gpsMock.wakes')==1
   expect(at('free-map-tools')).to_be_visible()
   expect(at('free-map-follow')).to_have_attribute('aria-pressed','true')
@@ -81,7 +82,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Server,directory=str(
   at('free-map-stop').click();expect(at('free-map-tools')).to_be_hidden();expect(vehicle).to_have_count(0)
   assert page.evaluate('gpsMock.clears')==1 and page.evaluate('gpsMock.releases')==1
   expect(at('community-open')).to_be_enabled()
-  expect(page.get_by_role('button',name='Calcular itinerário')).to_be_enabled()
+  expect(page.locator('#route button[type=submit]')).to_be_enabled()
   page.evaluate('emitGPS({id:1})')
   expect(vehicle).to_have_count(0)
   at('free-start').click();page.evaluate('emitGPS()');expect(vehicle).to_be_visible()

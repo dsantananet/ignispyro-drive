@@ -28,7 +28,7 @@ assert.ok(hs.layers.findIndex(x=>x.id==='photo-dgt')<hs.layers.findLastIndex(x=>
 assert.deepEqual(orig,JSON.parse(readFileSync(new URL('./dist/data/osm-liberty.json',import.meta.url))));
 console.log('Cobertura: sete verificações, inclui satélite abaixo das ortofotos e vias por cima.');
 
-assert.match(page,/<details class="map-picker" id="map-picker">/);
+assert.match(page,/<details class="drive-panel" id="map-picker">/);
 assert.equal([...page.matchAll(/id="(?:hybrid|streets|view-region)"/g)].length,3);
 
 const {ROAD_DATA}=await import('./dist/map.mjs');

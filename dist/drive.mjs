@@ -6,6 +6,36 @@ import {createFreeGPS} from './free-gps.mjs';
 let map = null;
 const $=id=>document.getElementById(id);
 const form=$('route'),origin=$('origin'),dest=$('destination'),gps=$('gps-status');
+const inMobile=()=>window.matchMedia('(max-width: 760px)').matches;
+function connectPanel(triggerId,panelId,focus){
+ const trigger=$(triggerId),panel=$(panelId);
+ function update(){trigger.setAttribute('aria-expanded',String(panel.open));}
+ panel.addEventListener('toggle',update);
+ trigger.addEventListener('click',()=>{
+  panel.open=!panel.open;update();
+  if(panel.open){
+   panel.scrollIntoView({block:'nearest'});
+   focus?.focus({preventScroll:true});
+  }
+ });
+}
+connectPanel('open-route','route-options',dest);
+connectPanel('open-options','map-picker');
+connectPanel('open-sources','map-sources');
+const liveTraffic=$('show-live-traffic'),liveIncidents=$('show-live-incidents'),communityCheckbox=$('show-community');
+const communityStatus=$('community-feed-status'),communityMapStatus=$('community-map-status');
+function syncMapState(){
+ $('visible-tomtom-credit').hidden=!((liveTraffic.checked&&!liveTraffic.disabled)||(liveIncidents.checked&&!liveIncidents.disabled));
+ $('visible-ortho-credit').hidden=$('hybrid').getAttribute('aria-pressed')!=='true';
+ communityMapStatus.hidden=!communityCheckbox.checked;
+ const text=communityStatus.textContent;
+ if(communityMapStatus.textContent!==text)communityMapStatus.textContent=text;
+}
+for(const option of [liveTraffic,liveIncidents,communityCheckbox])option.addEventListener('change',syncMapState);
+const stateChange=new MutationObserver(syncMapState);
+stateChange.observe(communityStatus,{childList:true});
+stateChange.observe($('hybrid'),{attributes:true,attributeFilter:['aria-pressed']});
+
 let syncUpdate=()=>{};
 const guide=createRoutingUI({getMap:()=>map,mapPoint,origin,destination:dest,onChange:()=>syncUpdate()});
 const navigationButton=$('stop-navigation');
@@ -15,19 +45,19 @@ const community=createCommunityUI({getMap:()=>map,isNavigating:()=>!navigationBu
 free=createFreeGPS({
  getMap:()=>map,isRouting:()=>!navigationButton.hidden,
  onChange:()=>{
-  routeStart.disabled=free.active();routeSubmit.disabled=free.active();$('loc').disabled=free.active();
+  routeStart.disabled=free.active();routeSubmit.disabled=free.active();$('loc').disabled=free.active();$('open-route').disabled=free.active();
   community.syncNavigation();syncUpdate();
  }
 });
 new MutationObserver(()=>{free.syncNavigation();community.syncNavigation();}).observe(navigationButton,{attributes:true,attributeFilter:['hidden']});
-makeMap().then(value=>{map=value;guide.refreshMap();community.attachMap();free.attachMap()}).catch(()=>{
- $('map-status').textContent='Mapa temporariamente indisponível.';community.attachMap();free.attachMap();
+makeMap().then(value=>{map=value;guide.refreshMap();community.attachMap();free.attachMap();syncMapState()}).catch(()=>{
+ $('map-status').textContent='Mapa temporariamente indisponível.';$('map-status').classList.remove('sr-only');community.attachMap();free.attachMap();syncMapState();
 });
 const options=suggestions().map(value=>{const el=document.createElement('option');el.value=value;return el});$('iberia-places').replaceChildren(...options);
 const clear=()=>{guide.reset();dest.setCustomValidity('');gps.textContent=''};
 for(const el of [origin,dest])el.addEventListener('input',clear);
 document.querySelectorAll('[data-place]').forEach(x=>x.addEventListener('click',()=>{dest.value=x.dataset.place;clear();dest.focus()}));
-form.addEventListener('submit',e=>{e.preventDefault();if(free.active())return;map?.markers(origin.value,dest.value);void guide.calculate()});
+form.addEventListener('submit',e=>{e.preventDefault();if(free.active())return;map?.markers(origin.value,dest.value);void guide.calculate();if(inMobile())$('in-app-nav').scrollIntoView({block:'start'})});
 $('loc').addEventListener('click',()=>{
  if(free.active())return;
  if(!navigator.geolocation){gps.textContent='GPS indisponível neste navegador. Podes escrever a partida.';return;}
