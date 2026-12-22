@@ -1,6 +1,11 @@
 import groovy.json.JsonOutput
 plugins { id 'com.android.application' }
 def routeBase = providers.gradleProperty('driveRoutingBase').orElse('').get()
+def googleWebClientId = providers.gradleProperty('driveGoogleWebClientId').orElse('').get()
+def compileCredentialAdapter = providers.gradleProperty('driveCompileGoogleAdapter').orElse('false').get() == 'true'
+if (googleWebClientId && !(googleWebClientId ==~ /[0-9]{6,}-[A-Za-z0-9_-]{16,}\.apps\.googleusercontent\.com/)) {
+    throw new GradleException('Expected a Google OAuth Web client ID, not a credential or secret.')
+}
 android {
     buildFeatures { buildConfig true }
     namespace 'pt.ignispyro.drive'
@@ -10,6 +15,7 @@ android {
         minSdk 23
         targetSdk 34
         buildConfigField 'String', 'ROUTING_BASE', JsonOutput.toJson(routeBase)
+        buildConfigField 'String', 'DRIVE_GOOGLE_WEB_CLIENT_ID', JsonOutput.toJson(googleWebClientId)
         versionCode 22
         versionName '0.3.17-beta.1'
     }
@@ -18,7 +24,17 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 }
-dependencies { implementation 'org.maplibre.gl:android-sdk:11.11.0' }
+if (compileCredentialAdapter || googleWebClientId) {
+    android.sourceSets.main.java.srcDir('src/google/java')
+}
+dependencies {
+    implementation 'org.maplibre.gl:android-sdk:11.11.0'
+    if (compileCredentialAdapter || googleWebClientId) {
+        implementation 'androidx.credentials:credentials:1.5.0'
+        implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
+        implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
+    }
+}
 
 def verifyReleaseRouting = tasks.register('verifyReleaseRouting') {
     group = 'verification'
