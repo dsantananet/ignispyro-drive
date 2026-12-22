@@ -160,6 +160,21 @@ public final class DriveActivity extends Activity {
     private Location lastReportLocation;
     private boolean pendingParked,pendingPassenger;
     private long pendingPinStart;
+    private static final long REPORT_PIN_WINDOW_MS=60_000L;
+    private final Runnable expireReportPin=()->{
+        if(cancelReportPin())showReportMessage("Seleção expirada. Abre Reportar novamente.");
+    };
+    private boolean cancelReportPin(){
+        gpsUi.removeCallbacks(expireReportPin);
+        if(!selectReportPin)return false;
+        selectReportPin=false;
+        if(freeTracking&&fix!=null){
+            freeCentered=true;
+            recenterButton.setEnabled(false);
+            moveFreeCamera();
+        }
+        return true;
+    }
     private String reportType;
     private TextView communityStatus;
     private final Runnable reportsTick=new Runnable(){
@@ -576,6 +591,9 @@ public final class DriveActivity extends Activity {
                     if(usePin.isChecked()||initial==null||!usableReportFix(initial)){
                         pendingParked=parked;pendingPassenger=passenger;pendingPinStart=SystemClock.elapsedRealtime();
                         selectReportPin=true;
+                        gpsUi.removeCallbacks(expireReportPin);
+                        gpsUi.postDelayed(expireReportPin,REPORT_PIN_WINDOW_MS);
+                        if(freeTracking&&fix!=null)recenterButton.setEnabled(true);
                         dialog.dismiss();
                         showReportMessage("Toca no mapa para enviar o relato nesse ponto.");
                     }else{
@@ -915,8 +933,8 @@ public final class DriveActivity extends Activity {
     }
     private boolean mapClick(LatLng selected) {
         if(selectReportPin){
-            selectReportPin=false;
-            if(SystemClock.elapsedRealtime()-pendingPinStart>60000){showReportMessage("Seleção expirada. Abre Reportar novamente.");return true;}
+            cancelReportPin();
+            if(SystemClock.elapsedRealtime()-pendingPinStart>=REPORT_PIN_WINDOW_MS){showReportMessage("Seleção expirada. Abre Reportar novamente.");return true;}
             submitReportPoint(reportType,selected.getLongitude(),selected.getLatitude(),pendingParked,pendingPassenger);
             return true;
         }
@@ -1058,6 +1076,8 @@ public final class DriveActivity extends Activity {
     }
     private void gpsDenied(int action){
         if(action==GPS_REPORT)setCommunityMessage("GPS sem permissão. Reporta com um ponto no mapa.");
+        else if(checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED)
+            routingStatus.setText("Só tens localização aproximada. Ativa «Usar localização precisa» nas permissões do Android para navegar.");
         else routingStatus.setText(action==GPS_FREE?"Condução livre requer localização precisa durante a utilização.":
             action==GPS_ORIGIN?"GPS sem permissão. Toca na partida no mapa.":
             "Autoriza a localização precisa durante a utilização para navegar.");
@@ -1250,7 +1270,7 @@ public final class DriveActivity extends Activity {
         map.getStyle(this::drawPosition);
         gpsUi.removeCallbacks(gpsTimeout);
         gpsUi.postDelayed(gpsTimeout,Math.max(1,8500-(now-stamp)));
-        recenterButton.setEnabled(!freeCentered);
+        recenterButton.setEnabled(!freeCentered||selectReportPin);
         if(freeCentered&&!selectReportPin)moveFreeCamera();
         routingStatus.setText(String.format(new Locale("pt","PT"),"Condução livre · GPS ±%d m%s",
             Math.round(location.getAccuracy()),freeCentered?"":" · mapa livre"));
@@ -1262,6 +1282,7 @@ public final class DriveActivity extends Activity {
     }
     private void recenterFree(){
         if(!freeTracking||fix==null)return;
+        if(cancelReportPin())return;
         freeCentered=true;recenterButton.setEnabled(false);moveFreeCamera();
     }
     private void moveFreeCamera(){
@@ -1355,7 +1376,7 @@ public final class DriveActivity extends Activity {
     }
     @Override public void onStart(){ super.onStart(); mapView.onStart(); }
     @Override public void onResume(){ super.onResume(); foreground=true; mapView.onResume(); resumeGpsPermission(); if(frpEnabled){gpsUi.removeCallbacks(frpTick);gpsUi.post(frpTick);} if(officialEnabled){gpsUi.removeCallbacks(officialTick);gpsUi.post(officialTick);} gpsUi.removeCallbacks(reportsTick); gpsUi.post(reportsTick); if(showTraffic)gpsUi.post(trafficRefresh); }
-    @Override public void onPause(){ foreground=false; lastReportLocation=null; gpsUi.removeCallbacks(frpTick); gpsUi.removeCallbacks(officialTick); selectReportPin=false; gpsUi.removeCallbacks(reportsTick); stopFindingOrigin(null); gpsUi.removeCallbacks(trafficRefresh); if(tracking)stopFollowing(freeTracking?"Condução livre parada. Toca para retomar.":"Seguimento em pausa. Toca em Iniciar navegação para retomar."); mapView.onPause(); super.onPause(); }
+    @Override public void onPause(){ foreground=false; gpsUi.removeCallbacks(expireReportPin); lastReportLocation=null; gpsUi.removeCallbacks(frpTick); gpsUi.removeCallbacks(officialTick); selectReportPin=false; gpsUi.removeCallbacks(reportsTick); stopFindingOrigin(null); gpsUi.removeCallbacks(trafficRefresh); if(tracking)stopFollowing(freeTracking?"Condução livre parada. Toca para retomar.":"Seguimento em pausa. Toca em Iniciar navegação para retomar."); mapView.onPause(); super.onPause(); }
     @Override public void onStop(){ mapView.onStop(); super.onStop(); }
     @Override public void onDestroy(){ ++routeGeneration; routes.shutdownNow(); communityIo.shutdownNow(); fireIo.shutdownNow(); mapView.onDestroy(); super.onDestroy(); }
     @Override public void onLowMemory(){ super.onLowMemory(); mapView.onLowMemory(); }
