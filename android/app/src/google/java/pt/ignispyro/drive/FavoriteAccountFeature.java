@@ -47,7 +47,7 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
         if(!usable()||busy)return;
         boolean authenticated=account.approvedSession(epoch,true)!=null;
         if(!authenticated){
-            epoch=0;reviewed=null;merge=null;
+            epoch=0;reviewed=null;merge=null;host.hideAccountPins();
             new AlertDialog.Builder(activity).setTitle(tr("Favoritos de conta · teste","Account favourites · test"))
                 .setMessage(tr("Os favoritos deste aparelho permanecem locais. A conta Google é usada só para iniciar sessão. Não acedemos ao Gmail ou Google Drive.",
                     "This device’s favourites stay local. Your Google account is only used to sign in. Gmail and Google Drive are not accessed."))
@@ -72,11 +72,13 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
     @Override public void signedIn(long sessionEpoch){
         if(closed)return;
         epoch=sessionEpoch;restoring=false;busy=false;reviewed=null;merge=null;
+        GoogleSessionService.Session session=account.approvedSession(epoch,true);
+        if(session!=null)host.accountSession(epoch,session.expiry);
         if(usable())options();
     }
     @Override public void localOnly(boolean cancelled){
         if(closed)return;
-        boolean fromRestore=restoring;restoring=false;busy=false;epoch=0;reviewed=null;merge=null;
+        boolean fromRestore=restoring;restoring=false;busy=false;epoch=0;reviewed=null;merge=null;host.hideAccountPins();
         if(!usable())return;
         if(cancelled){note("Início de sessão cancelado; os favoritos continuam locais.","Sign-in cancelled; favourites stay local.");return;}
         if(!fromRestore){note("Não foi possível iniciar sessão. A sincronização pode ainda estar desligada; os favoritos continuam locais.",
@@ -85,7 +87,7 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
     }
     @Override public void failed(boolean cancelled,String code){
         if(closed)return;
-        restoring=false;busy=false;epoch=0;reviewed=null;merge=null;
+        restoring=false;busy=false;epoch=0;reviewed=null;merge=null;host.hideAccountPins();
         if(!usable())return;
         if(cancelled){note("Início de sessão cancelado; os favoritos continuam locais.","Sign-in cancelled; favourites stay local.");return;}
         new AlertDialog.Builder(activity).setTitle(tr("Início de sessão QA não concluído","QA sign-in not completed"))
@@ -100,7 +102,7 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
     }
     private void logout(){
         if(!usable()||busy)return;
-        ++operation;busy=true;epoch=0;reviewed=null;merge=null;account.signOut(this);
+        ++operation;busy=true;epoch=0;reviewed=null;merge=null;host.hideAccountPins();account.signOut(this);
     }
     private void confirmTransfer(){
         new AlertDialog.Builder(activity).setTitle(tr("Dados fictícios para teste","Synthetic test favourites"))
@@ -148,7 +150,7 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
             merge=null;reviewed=null;
             note("A conta mudou noutro dispositivo. Consulta e revê de novo; não substituímos nada.","The account changed elsewhere. Review it again; nothing was overwritten.");
         }else if(code==401||code==403){
-            epoch=0;reviewed=null;merge=null;
+            epoch=0;reviewed=null;merge=null;host.hideAccountPins();
             note("A sessão já não permite sincronizar. Entra novamente.","This session can no longer sync. Sign in again.");
         }else if(code==404){
             note("A sincronização ainda não está ativa. Os favoritos locais mantêm-se.","Sync is not active yet. Device favourites were kept.");
@@ -160,6 +162,7 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
         return en()?(slot==0?"Home":slot==1?"Work":"Place "+(slot-1)):FavoriteBook.slotLabel(slot);
     }
     private void showCloud(FavoriteSyncService.Snapshot snapshot){
+        final long shownEpoch=epoch;
         var places=snapshot.book().places();
         AlertDialog.Builder dialog=new AlertDialog.Builder(activity).setTitle(tr("Favoritos da conta","Account favourites"));
         if(places.isEmpty())dialog.setMessage(tr("Esta conta não tem favoritos guardados.","This account has no saved favourites."));
@@ -175,7 +178,9 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
                     .setNegativeButton(tr("Fechar","Close"),null).show();
             });
         }
-        dialog.setNegativeButton(tr("Fechar","Close"),null).show();
+        dialog.setNeutralButton(tr("Mostrar no mapa","Show on map"),(d,w)->{
+            if(usable()&&account.approvedSession(shownEpoch,true)!=null)host.accountPins(shownEpoch,snapshot.book());
+        }).setNegativeButton(tr("Fechar","Close"),null).show();
     }
     private void reviewNext(){
         if(!usable()||merge==null||reviewed==null)return;
@@ -234,6 +239,7 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
                         var deleted=FavoriteSyncService.deleteCloud(base(),auth.token,source.revision,true);
                         main.post(()->{if(!complete(stamp,request))return;
                             reviewed=null;merge=null;
+                            host.accountPins(stamp,new FavoriteBook());
                             note("Favoritos apagados da conta. A lista local ficou como estava.","Account favourites deleted. The device list was not changed.");
                         });
                     }catch(Exception e){main.post(()->failure(stamp,request,e));}

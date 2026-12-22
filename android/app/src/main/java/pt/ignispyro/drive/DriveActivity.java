@@ -122,6 +122,10 @@ public final class DriveActivity extends Activity {
     private FavoriteBook favorites;
     private Dialog favoriteDialog;
     private FavoriteAccountFeature accountFavorites;
+    private ImageButton accountHeader;
+    private final AccountMapState accountMap=new AccountMapState();
+    private final Runnable expireAccountMap=this::hideAccountMap;
+    private static final String ACCOUNT_FAVORITES="ignispyro-account-favorites";
     private LinearLayout favoritesRows;
     private TextView etaStatusView;
     private CheckBox autoEtaCheck;
@@ -321,6 +325,11 @@ public final class DriveActivity extends Activity {
             accountFavorites=new FavoriteAccountFeature(this,new AccountFavoriteHost(){
                 @Override public boolean canUseAccountUi(){return foreground&&!miniMap&&!tracking&&!selecting&&!selectReportPin&&favoritePin<0;}
                 @Override public void message(String text){voiceToast(text);}
+                @Override public void accountSession(long epoch,long expiry){showAccountSession(epoch,expiry);}
+                @Override public void accountPins(long epoch,FavoriteBook book){
+                    if(accountMap.put(epoch,book,nowAccount())&&map!=null)map.getStyle(DriveActivity.this::drawAccountMarkers);
+                }
+                @Override public void hideAccountPins(){hideAccountMap();}
             });
         }
         LinearLayout root = new LinearLayout(this);
@@ -362,6 +371,16 @@ public final class DriveActivity extends Activity {
         favoriteShortcut.setImageResource(android.R.drawable.btn_star_big_on);
         favoriteShortcut.setBackgroundColor(Color.TRANSPARENT);favoriteShortcut.setContentDescription("Abrir favoritos");
         favoriteShortcut.setOnClickListener(v->showFavorites());
+        if(accountFavorites!=null){
+            accountHeader=new ImageButton(this);
+            accountHeader.setImageResource(R.drawable.drive_account);
+            accountHeader.setBackgroundColor(Color.TRANSPARENT);accountHeader.setFocusable(true);
+            accountHeader.setPadding(dp(10),dp(10),dp(10),dp(10));
+            accountHeader.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            accountHeader.setOnClickListener(v->openFavoriteAccount());
+            banner.addView(accountHeader,new LinearLayout.LayoutParams(dp(48),dp(48)));
+            updateAccountHeader();
+        }
         banner.addView(favoriteShortcut,new LinearLayout.LayoutParams(dp(48),dp(48)));
         root.addView(banner);
 
@@ -553,7 +572,7 @@ public final class DriveActivity extends Activity {
                 if(!trafficButton.isEnabled()) trafficStatus.setText("Trânsito indisponível");
                 else applyTraffic(style);
                 drawCommunity(style);
-                drawFrp(style);drawOfficial(style);drawFavoriteMarkers(style);drawSearchPin(style);
+                drawFrp(style);drawOfficial(style);drawFavoriteMarkers(style);drawAccountMarkers(style);drawSearchPin(style);
                 if(foreground){gpsUi.removeCallbacks(reportsTick);gpsUi.post(reportsTick);}
             });
         });
@@ -1341,7 +1360,7 @@ public final class DriveActivity extends Activity {
             submitReportPoint(reportType,selected.getLongitude(),selected.getLatitude(),pendingParked,pendingPassenger);
             return true;
         }
-        if (!selecting) return showSearchPin(selected)||showFavoriteMarker(selected)||showRoadDetails(selected)||showOfficialDetails(selected)||showFrpDetails(selected);
+        if (!selecting) return showSearchPin(selected)||showAccountMarker(selected)||showFavoriteMarker(selected)||showRoadDetails(selected)||showOfficialDetails(selected)||showFrpDetails(selected);
         if (!RouteService.inIberia(selected.getLongitude(),selected.getLatitude())) {
             routingStatus.setText("Seleciona um ponto em Portugal ou Espanha peninsular.");
             return true;
@@ -1514,6 +1533,58 @@ public final class DriveActivity extends Activity {
             .remove("favorite-eta-age-"+slot).remove("favorite-eta-minutes-"+slot).remove("favorite-eta-live-"+slot).apply();
         etaMessage("Favoritos guardados neste telemóvel.");
         if(map!=null)map.getStyle(this::drawFavoriteMarkers);
+    }
+    private long nowAccount(){return System.currentTimeMillis()/1000;}
+    private void showAccountSession(long epoch,long expiry){
+        accountMap.start(epoch,expiry);
+        updateAccountHeader();
+        gpsUi.removeCallbacks(expireAccountMap);
+        gpsUi.postDelayed(expireAccountMap,Math.max(1,(expiry-nowAccount())*1000L+250L));
+        if(map!=null)map.getStyle(this::drawAccountMarkers);
+    }
+    private void hideAccountMap(){
+        gpsUi.removeCallbacks(expireAccountMap);
+        accountMap.clear();updateAccountHeader();
+        if(map!=null&&!isDestroyed())map.getStyle(this::drawAccountMarkers);
+    }
+    private void updateAccountHeader(){
+        if(accountHeader==null)return;
+        boolean active=accountMap.active(nowAccount());
+        accountHeader.setImageResource(active?R.drawable.drive_account_active:R.drawable.drive_account);
+        accountHeader.setContentDescription(active?(incidentEnglish()?"Google Account, signed in":"Conta Google, sessão iniciada"):
+            (incidentEnglish()?"Google Account, sign-in options":"Conta Google, opções de início de sessão"));
+    }
+    private void drawAccountMarkers(Style style){
+        if(accountFavorites==null)return;
+        FeatureCollection data=FavoriteMapData.collection(accountMap.book(nowAccount()));
+        GeoJsonSource source=style.getSourceAs(ACCOUNT_FAVORITES);
+        if(source!=null){source.setGeoJson(data);return;}
+        FavoriteMarkers.images(style);
+        style.addSource(new GeoJsonSource(ACCOUNT_FAVORITES,data));
+        SymbolLayer symbols=new SymbolLayer(ACCOUNT_FAVORITES,ACCOUNT_FAVORITES)
+            .withProperties(iconImage(Expression.get("icon")),iconAnchor(org.maplibre.android.style.layers.Property.ICON_ANCHOR_BOTTOM),
+                iconOffset(new Float[]{13f,-3f}),iconAllowOverlap(true),iconIgnorePlacement(true));
+        style.addLayer(symbols);
+    }
+    private boolean showAccountMarker(LatLng selected){
+        if(accountFavorites==null||map==null||!accountMap.active(nowAccount()))return false;
+        PointF p=map.getProjection().toScreenLocation(selected);
+        final long visibleEpoch=accountMap.generation();
+        FavoriteBook pins=accountMap.book(nowAccount());
+        for(Feature f:map.queryRenderedFeatures(new RectF(p.x-dp(12),p.y-dp(12),p.x+dp(12),p.y+dp(12)),ACCOUNT_FAVORITES)){
+            Number slot=incidentNumber(f,"slot");
+            FavoriteBook.Place place=slot!=null?pins.get(slot.intValue()):null;
+            if(place==null)continue;
+            boolean en=incidentEnglish();
+            new AlertDialog.Builder(this).setTitle(place.name)
+                .setMessage(en?"Private account favourite. Only choosing routing sends this point to the routing service.":
+                    "Favorito privado da conta. O ponto só é enviado ao serviço de rotas se escolheres navegar.")
+                .setPositiveButton(en?"Use as destination":"Usar como destino",(d,w)->{
+                    if(accountMap.generation()==visibleEpoch&&accountMap.active(nowAccount())&&!tracking)manualRoutePoint(new LatLng(place.lat,place.lon),false);
+                }).setNegativeButton(en?"Close":"Fechar",null).show();
+            return true;
+        }
+        return false;
     }
     private void drawFavoriteMarkers(Style style){
         FeatureCollection data=FavoriteMapData.collection(favorites);
@@ -2572,7 +2643,7 @@ public final class DriveActivity extends Activity {
         if(mapResumed){mapView.onPause();mapResumed=false;}
         mapView.onStop();super.onStop();
     }
-    @Override public void onDestroy(){ ++routeGeneration; ++addressGeneration; if(accountFavorites!=null)accountFavorites.close(); addressIo.shutdownNow(); feedbackIo.shutdownNow(); routes.shutdownNow(); etaIo.shutdownNow(); communityIo.shutdownNow(); fireIo.shutdownNow(); if(speech!=null){speech.shutdown();speech=null;} mapView.onDestroy(); super.onDestroy(); }
+    @Override public void onDestroy(){ ++routeGeneration; ++addressGeneration; gpsUi.removeCallbacks(expireAccountMap); if(accountFavorites!=null)accountFavorites.close(); addressIo.shutdownNow(); feedbackIo.shutdownNow(); routes.shutdownNow(); etaIo.shutdownNow(); communityIo.shutdownNow(); fireIo.shutdownNow(); if(speech!=null){speech.shutdown();speech=null;} mapView.onDestroy(); super.onDestroy(); }
     @Override public void onLowMemory(){ super.onLowMemory(); mapView.onLowMemory(); }
     @Override public void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out); mapView.onSaveInstanceState(out); out.putBoolean("hybrid",hybrid); out.putBoolean("showTraffic",showTraffic);
