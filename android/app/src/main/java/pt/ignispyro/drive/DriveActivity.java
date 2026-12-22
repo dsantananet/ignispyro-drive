@@ -242,6 +242,7 @@ public final class DriveActivity extends Activity {
     };
 
     private static final String COMMUNITY="ignispyro-community";
+    private static final String FAVORITE_MARKERS="ignispyro-favorite-markers";
     private static final String[] REPORT_TYPES={"accident","jam","slow","shoulder_vehicle","hazard","closure"};
     private static final String[] REPORT_NAMES={"Acidente","Engarrafamento","Trânsito lento","Veículo na berma","Obstáculo","Corte de estrada"};
     private final ExecutorService communityIo=Executors.newSingleThreadExecutor();
@@ -502,7 +503,7 @@ public final class DriveActivity extends Activity {
                 if(!trafficButton.isEnabled()) trafficStatus.setText("Trânsito indisponível");
                 else applyTraffic(style);
                 drawCommunity(style);
-                drawFrp(style);drawOfficial(style);
+                drawFrp(style);drawOfficial(style);drawFavoriteMarkers(style);
                 if(foreground){gpsUi.removeCallbacks(reportsTick);gpsUi.post(reportsTick);}
             });
         });
@@ -937,7 +938,7 @@ public final class DriveActivity extends Activity {
         FeatureCollection data=FeatureCollection.fromFeatures(official.features);
         if(source==null){
             style.addSource(new GeoJsonSource(OFFICIAL_LAYER,data));
-            CircleLayer marker=new CircleLayer(OFFICIAL_LAYER,OFFICIAL_LAYER).withProperties(circleColor("#AD2451"),
+            CircleLayer marker=new CircleLayer(OFFICIAL_LAYER,OFFICIAL_LAYER).withProperties(circleColor("#AC321C"),
                 circleRadius(7f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(2f));
             String anchor=style.getLayer("ignispyro-route")!=null?"ignispyro-route":
                 style.getLayer("ignispyro-gps")!=null?"ignispyro-gps":null;
@@ -1010,7 +1011,7 @@ public final class DriveActivity extends Activity {
         FeatureCollection data=FeatureCollection.fromFeatures(current);
         if(source==null){
             style.addSource(new GeoJsonSource(FRP_LAYER,data));
-            CircleLayer marker=new CircleLayer(FRP_LAYER,FRP_LAYER).withProperties(circleColor("#D87703"),
+            CircleLayer marker=new CircleLayer(FRP_LAYER,FRP_LAYER).withProperties(circleColor("#8120A3"),
                 circleRadius(5.5f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(1.7f));
             String anchor=style.getLayer("ignispyro-route")!=null?"ignispyro-route":
                 style.getLayer("ignispyro-gps")!=null?"ignispyro-gps":null;
@@ -1189,7 +1190,7 @@ public final class DriveActivity extends Activity {
             submitReportPoint(reportType,selected.getLongitude(),selected.getLatitude(),pendingParked,pendingPassenger);
             return true;
         }
-        if (!selecting) return showRoadDetails(selected)||showOfficialDetails(selected)||showFrpDetails(selected);
+        if (!selecting) return showFavoriteMarker(selected)||showRoadDetails(selected)||showOfficialDetails(selected)||showFrpDetails(selected);
         if (!RouteService.inIberia(selected.getLongitude(),selected.getLatitude())) {
             routingStatus.setText("Seleciona um ponto em Portugal ou Espanha peninsular.");
             return true;
@@ -1346,7 +1347,48 @@ public final class DriveActivity extends Activity {
         getPreferences(MODE_PRIVATE).edit().putString("favorites-v1",favorites.encode())
             .remove("favorite-eta-age-"+slot).remove("favorite-eta-minutes-"+slot).remove("favorite-eta-live-"+slot).apply();
         etaMessage("Favoritos guardados neste telemóvel.");
+        if(map!=null)map.getStyle(this::drawFavoriteMarkers);
     }
+    private void drawFavoriteMarkers(Style style){
+        FeatureCollection data=FavoriteMapData.collection(favorites);
+        GeoJsonSource source=style.getSourceAs(FAVORITE_MARKERS);
+        if(source!=null){source.setGeoJson(data);return;}
+        FavoriteMarkers.images(style);
+        style.addSource(new GeoJsonSource(FAVORITE_MARKERS,data));
+        SymbolLayer symbols=new SymbolLayer(FAVORITE_MARKERS,FAVORITE_MARKERS)
+            .withProperties(iconImage(Expression.get("icon")),iconAnchor(org.maplibre.android.style.layers.Property.ICON_ANCHOR_BOTTOM),iconAllowOverlap(true),iconIgnorePlacement(true));
+        if(style.getLayer("ignispyro-gps")!=null)style.addLayerBelow(symbols,"ignispyro-gps");
+        else style.addLayer(symbols);
+    }
+    private boolean showFavoriteMarker(LatLng selected){
+        if(map==null)return false;
+        PointF p=map.getProjection().toScreenLocation(selected);
+        RectF hit=new RectF(p.x-dp(12),p.y-dp(12),p.x+dp(12),p.y+dp(12));
+        java.util.LinkedHashMap<Integer,FavoriteBook.Place> items=new java.util.LinkedHashMap<>();
+        for(Feature f:map.queryRenderedFeatures(hit,FAVORITE_MARKERS)){
+            Number slot=incidentNumber(f,"slot");
+            FavoriteBook.Place place=slot!=null?favorites.get(slot.intValue()):null;
+            if(place!=null)items.put(place.slot,place);
+        }
+        if(items.isEmpty())return false;
+        boolean en=incidentEnglish();
+        FavoriteBook.Place[] places=items.values().toArray(new FavoriteBook.Place[0]);
+        if(places.length==1){showFavoriteCard(places[0],en);return true;}
+        String[] names=new String[places.length];
+        for(int i=0;i<places.length;i++) names[i]=places[i].name;
+        new AlertDialog.Builder(this).setTitle(en?"Private favourites":"Favoritos privados")
+            .setItems(names,(dialog,i)->showFavoriteCard(places[i],en))
+            .setNegativeButton(en?"Close":"Fechar",null).show();
+        return true;
+    }
+    private void showFavoriteCard(FavoriteBook.Place place,boolean en){
+        new AlertDialog.Builder(this).setTitle(place.name)
+            .setMessage(en?"Private favourite · Saved only on this phone":"Favorito privado · Guardado só neste telemóvel")
+            .setPositiveButton(en?"Navigate":"Navegar",(d,w)->navigateFavorite(place))
+            .setNeutralButton(en?"Edit":"Editar",(d,w)->editFavorite(place.slot))
+            .setNegativeButton(en?"Close":"Fechar",null).show();
+    }
+
     private void navigateFavorite(FavoriteBook.Place place){
         if(tracking){voiceToast("Pausa a navegação atual antes de escolher outro destino.");return;}
         if(map==null)return;

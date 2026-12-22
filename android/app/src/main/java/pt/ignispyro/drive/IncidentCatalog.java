@@ -10,6 +10,22 @@ final class IncidentCatalog {
     private static final String[] T_EN={"Unspecified incident","Collision","Fog","Dangerous road conditions","Rain","Ice","Congestion","Lane closed","Road closed","Roadworks","Wind","Flooding","Broken-down vehicle"};
     private static final String[] C_PT={"Acidente","Congestionamento","Trânsito lento","Veículo na berma","Obstáculo","Estrada cortada"};
     private static final String[] C_EN={"Collision","Congestion","Slow traffic","Vehicle on the shoulder","Obstacle","Road closed"};
+    // Same palette as the web map. Marker shape and glyph still encode source and type.
+    static int background(String kind){
+        if(kind==null)return 0xff475569;
+        return switch(kind){
+            case "accident" -> 0xffB42318;
+            case "slow" -> 0xff806014;
+            case "jam" -> 0xffA4420A;
+            case "closure","roadClosed","laneClosed" -> 0xff17212B;
+            case "roadWorks" -> 0xffA94E15;
+            case "hazard","dangerousConditions" -> 0xff765300;
+            case "fog","rain","ice","wind","flooding" -> 0xff17588B;
+            case "shoulder_vehicle","brokenDownVehicle" -> 0xff4C478F;
+            default -> 0xff475569;
+        };
+    }
+
     static String label(String type,boolean community,boolean english){
         String[] keys=community?COMMUNITY:TOM;
         String[] labels=community?(english?C_EN:C_PT):(english?T_EN:T_PT);

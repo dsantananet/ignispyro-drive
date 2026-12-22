@@ -20,10 +20,11 @@ final class IncidentIcons {
     static Bitmap make(String kind,boolean community) {
         Bitmap image=Bitmap.createBitmap(32,32,Bitmap.Config.ARGB_8888);
         Canvas c=new Canvas(image); Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(0x71000000); c.drawCircle(16,17,14.4f,p);
+        p.setColor(0xba0d1722);
+        if(community)c.drawRoundRect(0.7f,0.7f,31.3f,31.3f,8,8,p);else c.drawCircle(16,16,15.3f,p);
         p.setColor(Color.WHITE);
         if(community)c.drawRoundRect(2,2,30,30,7,7,p);else c.drawCircle(16,16,14,p);
-        p.setColor(community?0xff075971:0xff672986);
+        p.setColor(IncidentCatalog.background(kind));
         if(community)c.drawRoundRect(4,4,28,28,5,5,p);else c.drawCircle(16,16,12,p);
         p.setColor(Color.WHITE);p.setStrokeWidth(1.8f);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);
         p.setStyle(Paint.Style.STROKE);
