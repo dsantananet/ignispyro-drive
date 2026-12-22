@@ -1174,8 +1174,8 @@ public final class DriveActivity extends Activity {
         LinearLayout form=new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(18),dp(10),dp(18),dp(6));
         TextView info=new TextView(this);
-        info.setText(en?"Optional and anonymous. No GPS, account or device ID is sent. Do not include personal data. Only answer when parked or as a passenger.":
-            "Opcional e anónima. Não envia GPS, conta nem identificador do dispositivo. Não incluas dados pessoais. Responde só se estiveres parado ou se fores passageiro.");
+        info.setText(en?"Optional and anonymous. Responses are kept for up to 90 days. No GPS, account or device ID is sent. Do not include personal data. Only answer when parked or as a passenger.":
+            "Opcional e anónima. As respostas são guardadas até 90 dias. Não envia GPS, conta nem identificador do dispositivo. Não incluas dados pessoais. Responde só se estiveres parado ou se fores passageiro.");
         form.addView(info);
         TextView scale=new TextView(this);
         scale.setText(en?"1 = poor · 5 = very good · — = not used":"1 = fraco · 5 = muito bom · — = não utilizei");
