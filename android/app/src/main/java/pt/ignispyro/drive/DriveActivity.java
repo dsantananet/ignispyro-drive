@@ -145,7 +145,7 @@ public final class DriveActivity extends Activity {
     private Progress.Point fix;
     private LocationManager gps;
     private final Handler gpsUi=new Handler(Looper.getMainLooper());
-    private static final String APPROX_SRC="ignispyro-approximate";
+    private static final int APPROX_MARKER=-2;
     private final ApproxPosition approximate=new ApproxPosition();
     private ApproxPosition.Sample lastApproxCamera;
     private final Runnable approxTick=this::refreshApproximation;
@@ -445,7 +445,7 @@ public final class DriveActivity extends Activity {
             map.addOnCameraIdleListener(()->{if(!tracking&&foreground){gpsUi.removeCallbacks(reportsTick);gpsUi.postDelayed(reportsTick,1000);}});
             map.addOnMapClickListener(this::mapClick);
             if (saved == null) center(39.9,-6.8,7.4);
-            map.setStyle(new Style.Builder().fromUri(STREET_STYLE), style -> { addOrthophotos(style); drawRoute(style); drawPosition(style);
+            map.setStyle(new Style.Builder().fromUri(STREET_STYLE), style -> { addOrthophotos(style); drawRoute(style); updateVehicleMarker();
                 trafficButton.setEnabled(RouteService.isValidBase(BuildConfig.ROUTING_BASE));
                 if(!trafficButton.isEnabled()) trafficStatus.setText("Trânsito indisponível");
                 else applyTraffic(style);
@@ -728,7 +728,7 @@ public final class DriveActivity extends Activity {
         return location.getElapsedRealtimeNanos()/1_000_000;
     }
     private boolean usableReportFix(Location location){
-        return location!=null&&location.hasAccuracy()&&
+        return location!=null&&LocationManager.GPS_PROVIDER.equals(location.getProvider())&&location.hasAccuracy()&&
             ReportGate.usable(location.getAccuracy(),reportStamp(location),SystemClock.elapsedRealtime())&&
             CommunityService.covered(location.getLongitude(),location.getLatitude());
     }
@@ -1300,10 +1300,11 @@ public final class DriveActivity extends Activity {
         getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if(followButton!=null) followButton.setText("Iniciar navegação");
         fix=null;
-        if(map!=null)map.getStyle(this::drawPosition);
+        updateVehicleMarker();
         if(status!=null&&routingStatus!=null)routingStatus.setText(status);
     }
     private void onFix(Location location){
+        if(!LocationManager.GPS_PROVIDER.equals(location.getProvider()))return;
         if(foreground&&ReportGate.recent(reportStamp(location),SystemClock.elapsedRealtime())&&
             (lastReportLocation==null||reportStamp(location)>reportStamp(lastReportLocation)))lastReportLocation=new Location(location);
         if(findingOrigin){setGpsOrigin(location);return;}
@@ -1330,7 +1331,6 @@ public final class DriveActivity extends Activity {
         followCamera.fix(fix.lat,fix.lon,freeHeading,fixMs,nowMs);
         applyFollowCamera();
         updateVehicleMarker();
-        map.getStyle(this::drawPosition);
         if(step==Progress.OFF_ROUTE){
             pauseVoice();
             routingStatus.setText("Fora do percurso ou longe da partida. Não há recálculo automático.");
@@ -1389,7 +1389,7 @@ public final class DriveActivity extends Activity {
             Location recent=hasPrecisePermission()&&providerOn(LocationManager.GPS_PROVIDER)?
                 gps.getLastKnownLocation(LocationManager.GPS_PROVIDER):null;
             if(recent!=null && FreeGps.precise(recent.hasAccuracy()?recent.getAccuracy():Double.NaN,
-                recent.getElapsedRealtimeNanos()/1_000_000,SystemClock.elapsedRealtime()))onFreeFix(recent);
+                recent.getElapsedRealtimeNanos()/1_000_000,SystemClock.elapsedRealtime()))onFix(recent);
         }catch(SecurityException|IllegalArgumentException ex){
             stopFollowing("GPS indisponível ou localização precisa não autorizada.");
         }
@@ -1412,7 +1412,6 @@ public final class DriveActivity extends Activity {
         followCamera.fix(fix.lat,fix.lon,freeHeading,stamp,now);
         applyFollowCamera();
         updateVehicleMarker();
-        map.getStyle(this::drawPosition);
         gpsUi.removeCallbacks(gpsTimeout);
         gpsUi.postDelayed(gpsTimeout,Math.max(1,8500-(now-stamp)));
         routingStatus.setText(String.format(new Locale("pt","PT"),"Condução livre · GPS ±%d m%s",
@@ -1489,7 +1488,7 @@ public final class DriveActivity extends Activity {
             .setSingleChoiceItems(rows,vehicle,(dialog,index)->{
                 vehicle=index;vehicleButton.setText("Veículo: "+VEHICLES[vehicle]);
                 getPreferences(MODE_PRIVATE).edit().putInt("vehicle",vehicle).apply();
-                if(map!=null)map.getStyle(this::drawPosition);
+                updateVehicleMarker();
                 dialog.dismiss();
             }).setNegativeButton("Fechar",null).show();
     }
@@ -1506,39 +1505,33 @@ public final class DriveActivity extends Activity {
     }
     private void updateVehicleMarker(){
         if(vehicleOverlay==null)return;
-        if(map==null||fix==null||!tracking||mapStage.getWidth()==0){
+        if(map==null||!tracking||!navigationVisible()||mapStage.getWidth()==0){
             vehicleOverlay.setVisibility(View.INVISIBLE);return;
         }
-        PointF p=map.getProjection().toScreenLocation(new LatLng(fix.lat,fix.lon));
+        ApproxPosition.Sample coarse=fix==null&&locationOn()?approximate.best(SystemClock.elapsedRealtime()):null;
+        if(fix==null&&coarse==null){vehicleOverlay.setVisibility(View.INVISIBLE);return;}
+        double lat=coarse!=null?coarse.lat:fix.lat,lon=coarse!=null?coarse.lon:fix.lon;
+        PointF p=map.getProjection().toScreenLocation(new LatLng(lat,lon));
         if(!Float.isFinite(p.x)||!Float.isFinite(p.y)||p.x<0||p.y<0||
             p.x>mapStage.getWidth()||p.y>mapStage.getHeight()){
             vehicleOverlay.setVisibility(View.INVISIBLE);return;
         }
-        if(overlayVehicle!=vehicle){
-            vehicleOverlay.setImageDrawable(vehicleDrawable(vehicle));
-            overlayVehicle=vehicle;
+        int displayed=coarse!=null?APPROX_MARKER:vehicle;
+        if(overlayVehicle!=displayed){
+            if(displayed==APPROX_MARKER){
+                vehicleOverlay.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+                vehicleOverlay.setImageResource(R.drawable.drive_network_dot);
+            }else{
+                vehicleOverlay.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+                vehicleOverlay.setImageDrawable(vehicleDrawable(vehicle));
+            }
+            overlayVehicle=displayed;
         }
         vehicleOverlay.setTranslationX(p.x-dp(29));
         vehicleOverlay.setTranslationY(p.y-dp(29));
-        vehicleOverlay.setRotation(Double.isNaN(freeHeading)?0f:
+        vehicleOverlay.setRotation(coarse!=null||Double.isNaN(freeHeading)?0f:
             (float)(freeHeading-map.getCameraPosition().bearing));
         vehicleOverlay.setVisibility(View.VISIBLE);
-    }
-    private void drawPosition(Style style) {
-        updateVehicleMarker();
-        drawApproximation(style);
-        String id="ignispyro-gps";
-        GeoJsonSource source=style.getSourceAs(id);
-        if(fix==null||tracking){
-            if(source!=null){style.removeLayer(id);style.removeSource(id);}
-            return;
-        }
-        Feature feature=Feature.fromGeometry(Point.fromLngLat(fix.lon,fix.lat));
-        if(source==null){
-            style.addSource(new GeoJsonSource(id,feature));
-            style.addLayer(new CircleLayer(id,id).withProperties(circleColor("#1F78FF"),circleRadius(8f),
-                circleStrokeColor("#FFFFFF"),circleStrokeWidth(3f)));
-        }else source.setGeoJson(feature);
     }
     private boolean locationOn(){
         if(gps==null)return false;
@@ -1606,35 +1599,7 @@ public final class DriveActivity extends Activity {
             }
             gpsUi.postDelayed(approxTick,Math.max(1,Math.min(2500,ApproxPosition.TTL_MS-coarse.age(now))));
         }
-        if(map!=null)map.getStyle(this::drawPosition);
-    }
-    private void drawApproximation(Style style){
-        if(style==null)return;
-        GeoJsonSource source=style.getSourceAs(APPROX_SRC);
-        ApproxPosition.Sample coarse=tracking&&fix==null&&locationOn()?approximate.best(SystemClock.elapsedRealtime()):null;
-        if(coarse==null){
-            if(source!=null){style.removeLayer(APPROX_SRC+"-dot");style.removeLayer(APPROX_SRC+"-area");style.removeSource(APPROX_SRC);}
-            return;
-        }
-        java.util.List<Point> ring=new ArrayList<>();
-        for(int i=0;i<48;i++){
-            double[] p=coarse.atBearing(i*Math.PI/24);
-            ring.add(Point.fromLngLat(p[0],p[1]));
-        }
-        ring.add(ring.get(0));
-        org.maplibre.geojson.FeatureCollection shapes=org.maplibre.geojson.FeatureCollection.fromFeatures(new Feature[]{
-            Feature.fromGeometry(org.maplibre.geojson.Polygon.fromLngLats(java.util.Collections.singletonList(ring))),
-            Feature.fromGeometry(Point.fromLngLat(coarse.lon,coarse.lat))
-        });
-        if(source==null){
-            style.addSource(new GeoJsonSource(APPROX_SRC,shapes));
-            style.addLayer(new org.maplibre.android.style.layers.FillLayer(APPROX_SRC+"-area",APPROX_SRC).withProperties(
-                org.maplibre.android.style.layers.PropertyFactory.fillColor("#3A84D6"),
-                org.maplibre.android.style.layers.PropertyFactory.fillOutlineColor("#236BB2"),
-                org.maplibre.android.style.layers.PropertyFactory.fillOpacity(.22f)));
-            style.addLayer(new CircleLayer(APPROX_SRC+"-dot",APPROX_SRC).withProperties(
-                circleColor("#3778B9"),circleRadius(5f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(2f)));
-        }else source.setGeoJson(shapes);
+        updateVehicleMarker();
     }
     private void locationSettings(){
         if(!foreground||miniMap)return;
