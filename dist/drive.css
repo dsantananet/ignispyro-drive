@@ -46,7 +46,8 @@
 .top{min-height:54px;padding:.32rem max(.7rem, env(safe-area-inset-left));gap:.5rem}
 .top .official-brand{width:111px;height:36px;border-radius:.42rem;padding:.15rem .26rem}
 .top .product{font-size:1.04rem;letter-spacing:0;margin:0}
-.top .drive-brand img{width:27px;height:27px}
+.top .drive-brand img{width:34px;height:34px}
+@media(min-width:761px){.top .drive-brand img{width:38px;height:38px}}
 main{max-width:1400px;padding:.55rem .65rem}
 .workspace{display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem;align-items:start}
 .traffic.map-first{padding:.45rem;background:#fff;border-radius:.82rem;min-width:0}
@@ -132,3 +133,11 @@ button.community-marker:not(.is-draft){border-radius:8px;background:var(--incide
 .favourites{padding:.75rem;border:1px solid #d6e0e6;border-radius:.75rem}.favourites h2{font-size:1.04rem;margin:.25rem 0}.favourites label{display:block}
 .favourite-marker{display:grid;place-items:center;min-height:0;width:30px;height:30px;padding:0;border:2px solid #fff;box-shadow:0 0 0 1px #17212b;border-radius:8px;background:#075658;color:#fff;cursor:pointer}
 .favourite-marker svg{height:21px;width:21px;pointer-events:none}
+
+.place-search-trigger{position:absolute;z-index:1100;top:3.85rem;left:.55rem;display:grid;place-items:center;min-width:44px;min-height:44px;padding:.3rem;background:rgba(255,255,255,.89);color:#0a1f33;line-height:1}
+.place-search[hidden]{display:none}
+.place-search{padding:.75rem;border:1px solid #c4cfda;background:#f7fbff}
+.place-search .row,.place-actions{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center}
+.place-search .row input{flex:1;min-width:120px}.place-search h2{flex:1;margin:0}
+.place-search #place-results{padding-left:1rem}
+.place-pin{display:block;width:22px;height:22px;border:3px solid white;border-radius:50%;background:#167747;box-shadow:0 0 0 2px #0a1f33}

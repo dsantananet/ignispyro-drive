@@ -32,7 +32,7 @@ export function createFavouritesUI({getMap,useDestination,dom=document}){
  const at=id=>dom.getElementById(id);
  const form=at('favourites-form'),slot=at('favourite-slot'),name=at('favourite-name'),point=at('favourite-point');
  const center=at('favourite-center'),remove=at('favourite-remove'),status=at('favourite-status'),list=at('favourite-list');
- let data={};
+ let data={},incomingPoint=null;
  function read(){
   try{return sanitiseFavourites(JSON.parse(globalThis.localStorage.getItem(favouriteKey)||'{}'));}
   catch{return {};}
@@ -54,10 +54,11 @@ export function createFavouritesUI({getMap,useDestination,dom=document}){
   }));
   getMap()?.setFavourites?.(saved,useDestination);editor();
  }
- slot.addEventListener('change',editor);
+ slot.addEventListener('change',()=>{editor();if(incomingPoint)point.value=coords(incomingPoint);});
+ point.addEventListener('input',()=>{incomingPoint=null;});
  center.addEventListener('click',()=>{
   const p=getMap()?.community?.view()?.center;
-  if(isPoint(p)){point.value=coords(p);status.textContent='Centro escolhido. Confirma o local e carrega em Guardar.';}
+  if(isPoint(p)){incomingPoint=p;point.value=coords(p);status.textContent='Centro escolhido. Confirma o local e carrega em Guardar.';}
  });
  form.addEventListener('submit',e=>{
   e.preventDefault();
@@ -65,12 +66,13 @@ export function createFavouritesUI({getMap,useDestination,dom=document}){
   const match=raw.match(/^([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)$/);
   const p=match?[Number(match[2]),Number(match[1])]:null;
   if(!Object.hasOwn(slots,id)||!isPoint(p)){status.textContent='Indica coordenadas válidas (latitude, longitude) ou usa o centro do mapa.';return;}
+  incomingPoint=null;
   if(store(sanitiseFavourites({...data,[id]:{name:name.value,point:p}})))status.textContent='Favorito guardado só neste navegador.';
  });
  remove.addEventListener('click',()=>{
-  const next={...data};delete next[slot.value];if(store(next))status.textContent='Favorito removido deste navegador.';
+  incomingPoint=null;const next={...data};delete next[slot.value];if(store(next))status.textContent='Favorito removido deste navegador.';
  });
  globalThis.addEventListener?.('storage',e=>{if(e.key===favouriteKey){data=read();render();}});
  data=read();render();
- return {attachMap:render,blocked(){status.textContent='Termina a orientação em segurança antes de escolher um novo destino.';}};
+ return {attachMap:render,editFromPoint(p){if(!isPoint(p))return;incomingPoint=p;point.value=coords(p);status.textContent='Escolhe Casa, Trabalho ou outro local e carrega em Guardar.';form.closest('details').open=true;slot.focus();form.scrollIntoView({block:'nearest'});},blocked(){status.textContent='Termina a orientação em segurança antes de escolher um novo destino.';}};
 }

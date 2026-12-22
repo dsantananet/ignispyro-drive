@@ -1,0 +1,72 @@
+import {localPoint} from './iberia.mjs';
+const HOLD=3000;
+const pointText=p=>p[1].toFixed(5)+','+p[0].toFixed(5);
+export function createPlaceSearch({getMap,canChoose,setRoutePoint,editFavourite}){
+ const at=id=>document.getElementById(id);
+ const mapEl=at('drive-map'),trigger=at('open-place-search'),panel=at('place-search'),form=at('place-query'),field=at('place-text');
+ const status=at('place-status'),results=at('place-results'),actions=at('place-actions'),name=at('place-name');
+ let selected=null,marker=null,timer=null,gesture=null,controller=null,ignoreClickUntil=0;
+ function open(focus){panel.hidden=false;trigger.setAttribute('aria-expanded','true');if(focus)field.focus();}
+ function clearSelection(){selected=null;marker?.remove();marker=null;actions.hidden=true;}
+ function close(){panel.hidden=true;trigger.setAttribute('aria-expanded','false');controller?.abort();clearSelection();}
+ function select(point,label,focus=false){
+  if(!canChoose()||!point||!point.every(Number.isFinite)||Math.abs(point[0])>180||Math.abs(point[1])>85)return;
+  clearSelection();open(false);selected={point,label};name.textContent=label+' · '+pointText(point);actions.hidden=false;
+  const span=document.createElement('span');span.className='place-pin';span.setAttribute('aria-hidden','true');
+  marker=getMap()?.freeGPS?.position(point,span);
+  if(focus)at('place-start').focus();
+ }
+ trigger.addEventListener('click',()=>panel.hidden?open(true):close());
+ at('place-close').addEventListener('click',()=>{close();trigger.focus();});
+ at('place-center').addEventListener('click',()=>select(getMap()?.community?.view()?.center,'Centro do mapa',true));
+ for(const [id,mode] of [['place-start','start'],['place-end','end'],['place-gps','gps']]){
+  at(id).addEventListener('click',()=>{if(selected&&canChoose())setRoutePoint(selected.point,mode);});
+ }
+ at('place-save').addEventListener('click',()=>{if(selected&&canChoose())editFavourite(selected.point);});
+ at('place-copy').addEventListener('click',async()=>{
+  if(!selected)return;
+  try{await navigator.clipboard.writeText(pointText(selected.point));status.textContent='Coordenadas copiadas.';}
+  catch{status.textContent='Coordenadas: '+pointText(selected.point);}
+ });
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();if(!canChoose())return;
+  controller?.abort();clearSelection();results.replaceChildren();status.textContent='';
+  const query=field.value.trim(),p=localPoint(query);
+  if(p){getMap()?.freeGPS?.focus(p);select(p,query,true);return;}
+  if(query.length<3){status.textContent='Escreve pelo menos três caracteres.';return;}
+  const ac=new AbortController();controller=ac;status.textContent='A pesquisar morada no TomTom…';
+  const timeout=setTimeout(()=>ac.abort('timeout'),11000);
+  try{
+   const r=await fetch('/api/geocode',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',signal:ac.signal,body:JSON.stringify({query,language:'pt-PT'})});
+   if(ac!==controller||ac.signal.aborted)return;
+   if(r.status===429){status.textContent='Limite de pesquisas atingido. Usa coordenadas ou uma localidade.';return;}
+   if(!r.ok)throw Error('offline');
+   const d=await r.json();if(ac!==controller||ac.signal.aborted)return;
+   if(!Array.isArray(d?.results))throw Error('unknown');
+   for(const v of d.results.slice(0,5)){
+    if(typeof v.label!=='string'||!Number.isFinite(v.lon)||!Number.isFinite(v.lat)||Math.abs(v.lon)>180||Math.abs(v.lat)>85)continue;
+    const li=document.createElement('li'),b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=v.label;
+    b.addEventListener('click',()=>{if(!canChoose())return;const p=[v.lon,v.lat];getMap()?.freeGPS?.focus(p);select(p,v.label,true);});li.append(b);results.append(li);
+   }
+   status.textContent=results.childElementCount?'Resultados: © TomTom':'Não foi encontrada nenhuma morada.';
+  }catch{if(ac===controller&&(!ac.signal.aborted||ac.signal.reason==='timeout'))status.textContent='Pesquisa de moradas indisponível. Usa coordenadas ou uma localidade.';}
+  finally{clearTimeout(timeout);}
+ });
+ function cancel(){clearTimeout(timer);gesture=null;}
+ mapEl.addEventListener('pointerdown',e=>{
+  if(gesture){cancel();return;}
+  if(!e.isPrimary||e.button!==0||!canChoose()||!at('community-form').hidden||e.target.closest('button,a,input,[role=button]'))return;
+  gesture={id:e.pointerId,x:e.clientX,y:e.clientY};
+  timer=setTimeout(()=>{
+   if(!gesture||!canChoose()||!at('community-form').hidden)return;
+   const box=mapEl.getBoundingClientRect();
+   const point=getMap()?.pointAt?.(gesture.x-box.left,gesture.y-box.top);
+   if(point){ignoreClickUntil=performance.now()+800;select(point,'Ponto no mapa');}
+  },HOLD);
+ },true);
+ window.addEventListener('pointermove',e=>{if(gesture&&e.pointerId===gesture.id&&Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)>9)cancel();},true);
+ for(const type of ['pointerup','pointercancel','scroll','blur','wheel'])window.addEventListener(type,cancel,true);
+ mapEl.addEventListener('contextmenu',e=>{if(gesture)e.preventDefault();},true);
+ mapEl.addEventListener('click',e=>{if(performance.now()<ignoreClickUntil){e.preventDefault();e.stopImmediatePropagation();}},true);
+ return {sync(){trigger.disabled=!canChoose();if(trigger.disabled){cancel();close();}}};
+}

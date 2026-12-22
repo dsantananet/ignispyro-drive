@@ -1,3 +1,4 @@
+import {createPlaceSearch} from './place-search.mjs';
 import {createFavouritesUI} from './favourites.mjs';
 import {suggestions} from './iberia.mjs';
 import {makeMap,mapPoint} from './map.mjs';
@@ -45,24 +46,28 @@ let syncUpdate=()=>{};
 const guide=createRoutingUI({getMap:()=>map,mapPoint,origin,destination:dest,onChange:()=>syncUpdate()});
 const navigationButton=$('stop-navigation');
 const routeStart=$('start-navigation'),routeSubmit=form.querySelector('button[type="submit"]');
-let free;
+let free,placeSearch;
 const community=createCommunityUI({getMap:()=>map,isNavigating:()=>!navigationButton.hidden||free?.active()});
 free=createFreeGPS({
  getMap:()=>map,isRouting:()=>!navigationButton.hidden,
  onChange:()=>{
   routeStart.disabled=free.active();routeSubmit.disabled=free.active();$('loc').disabled=free.active();$('open-route').disabled=free.active();
-  community.syncNavigation();syncUpdate();
+  community.syncNavigation();placeSearch?.sync();syncUpdate();
  }
 });
-const favourites=createFavouritesUI({getMap:()=>map,useDestination:point=>{
+function setSelectedPoint(point,mode='end'){
  if(free.active()||!navigationButton.hidden){favourites.blocked();return;}
  clear();
  const panel=$('route-options');panel.open=true;
  $('open-route').setAttribute('aria-expanded','true');
- dest.value=point[1].toFixed(5)+','+point[0].toFixed(5);
- panel.scrollIntoView({block:'nearest'});dest.focus({preventScroll:true});
-}});
-new MutationObserver(()=>{free.syncNavigation();community.syncNavigation();}).observe(navigationButton,{attributes:true,attributeFilter:['hidden']});
+ const input=mode==='start'?origin:dest;
+ input.value=point[1].toFixed(5)+','+point[0].toFixed(5);
+ if(mode==='gps')$('loc').click();
+ panel.scrollIntoView({block:'nearest'});input.focus({preventScroll:true});
+}
+const favourites=createFavouritesUI({getMap:()=>map,useDestination:setSelectedPoint});
+placeSearch=createPlaceSearch({getMap:()=>map,canChoose:()=>!free.active()&&navigationButton.hidden,setRoutePoint:setSelectedPoint,editFavourite:p=>favourites.editFromPoint(p)});
+new MutationObserver(()=>{free.syncNavigation();community.syncNavigation();placeSearch.sync();}).observe(navigationButton,{attributes:true,attributeFilter:['hidden']});
 makeMap().then(value=>{map=value;guide.refreshMap();community.attachMap();free.attachMap();fireSatellite.attachMap();officialFire.attachMap();favourites.attachMap();syncMapState()}).catch(()=>{
  $('map-status').textContent='Mapa temporariamente indisponível.';$('map-status').classList.remove('sr-only');community.attachMap();free.attachMap();fireSatellite.attachMap();officialFire.attachMap();favourites.attachMap();syncMapState();
 });

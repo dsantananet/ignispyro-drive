@@ -121,7 +121,7 @@ function freeGPSHooks(map,{position,focus,bearing=()=>0}){
   if(!marker){icon=vehicleIcon();marker=position(next.point,icon.el);}
   else marker.move(next.point);
   paint();
- },focus,manual};
+ },focus,manual,position};
 }
 
 async function makeVectorMap(){
@@ -269,7 +269,7 @@ async function makeVectorMap(){
   focus(point){map.easeTo({center:point,zoom:Math.max(14.5,map.getZoom()),duration:0});},
   bearing:()=>map.getBearing()
  });
- return {markers,setRoute,setNavPosition,community,freeGPS,setThermal:community.setThermal,setOfficialFire:community.setOfficialFire,setFavourites:community.setFavourites};
+ return {pointAt:(x,y)=>{const p=map.unproject([x,y]);return [p.lng,p.lat];},markers,setRoute,setNavPosition,community,freeGPS,setThermal:community.setThermal,setOfficialFire:community.setOfficialFire,setFavourites:community.setFavourites};
 }
 
 export async function makeMap(){
@@ -352,5 +352,5 @@ async function makeFallback(){
   },
   focus([lon,lat]){map.setView([lat,lon],Math.max(14,map.getZoom()),{animate:false});}
  });
- return {markers,setRoute,setNavPosition,community,freeGPS,setThermal:community.setThermal,setOfficialFire:community.setOfficialFire,setFavourites:community.setFavourites};
+ return {pointAt:(x,y)=>{const p=map.containerPointToLatLng([x,y]);return [p.lng,p.lat];},markers,setRoute,setNavPosition,community,freeGPS,setThermal:community.setThermal,setOfficialFire:community.setOfficialFire,setFavourites:community.setFavourites};
 }

@@ -1,10 +1,11 @@
+import {handleGeocode} from './geocode.mjs';
 import {isOfficialFire,isOfficialFireInternal,createOfficialFireSnapshot,officialFireEdge} from './fire-fogos.mjs';
 import {isFireSatellite,isFireSatelliteInternal,createSatelliteSnapshot,satelliteEdge} from './fire-satellite.mjs';
 import {isCommunity,isCommunityInternal,communityEdge,communityData,cleanupCommunity} from './community.mjs';
 import {handleRoute} from './route-adapter.mjs';
 import {createTrafficHandler} from './tomtom-traffic.mjs';
 
-const limits={routes:18000,routes_osrm:18000,traffic:130000,incidents:50000};
+const limits={routes:18000,routes_osrm:18000,traffic:130000,incidents:50000,geocode:1500};
 const serviceError=status=>new Response(null,{status,headers:{'Cache-Control':'no-store'}});
 export class DriveQuota {
   constructor(ctx,env){this.ctx=ctx;this.sql=ctx.storage.sql;this.satellite=createSatelliteSnapshot(ctx);this.fogos=createOfficialFireSnapshot(ctx,env);
@@ -38,7 +39,7 @@ export function createWorker({fetcher=fetch,cache=()=>globalThis.caches?.default
   if(isFireSatellite(u.pathname))return satelliteEdge(req,env);
   if(isOfficialFire(u.pathname))return officialFireEdge(req,env);
   if(isCommunity(u.pathname))return communityEdge(req,env);
-  if(u.pathname!=='/api/route'&&!u.pathname.startsWith('/api/traffic/')) {
+  if(u.pathname!=='/api/route'&&u.pathname!=='/api/geocode'&&!u.pathname.startsWith('/api/traffic/')) {
    return u.pathname.startsWith('/api/')?serviceError(404):env.ASSETS?.fetch(req)??serviceError(404);
   }
   if(!env.PUBLIC_ORIGIN||!env.DRIVE_QUOTA||!env.DRIVE_CLIENT_RATE) return serviceError(503);
@@ -46,6 +47,9 @@ export function createWorker({fetcher=fetch,cache=()=>globalThis.caches?.default
   const ip=req.headers.get('CF-Connecting-IP');
   if(!ip) return serviceError(503);
   const rate=prefix=>env.DRIVE_CLIENT_RATE.limit({key:prefix+':'+ip});
+  if(u.pathname==='/api/geocode'){
+   return handleGeocode(req,{origin:env.PUBLIC_ORIGIN,key:env.TOMTOM_API_KEY,rate:async()=>Boolean((await rate('geocode')).success),reserve:()=>reserve(env,'geocode')},fetcher);
+  }
   if(u.pathname==='/api/route'){
    return handleRoute(req,{
     PUBLIC_ORIGIN:env.PUBLIC_ORIGIN,
