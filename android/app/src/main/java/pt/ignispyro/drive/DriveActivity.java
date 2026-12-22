@@ -327,13 +327,26 @@ public final class DriveActivity extends Activity {
         banner.addView(logo, new LinearLayout.LayoutParams(dp(44),dp(36)));
         ImageView icon = new ImageView(this);
         icon.setImageResource(R.drawable.ignispyro_drive);
-        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams iconSize = new LinearLayout.LayoutParams(dp(32), dp(32));
-        iconSize.leftMargin = dp(8);
+        // Enlarge the arrow/flame, not the untouched launcher artwork or GPS marker.
+        final int driveMarkSize=dp(44);
+        icon.setScaleType(ImageView.ScaleType.MATRIX);
+        icon.setCropToPadding(true);
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        Drawable mark=icon.getDrawable();
+        if(mark!=null&&mark.getIntrinsicWidth()>0&&mark.getIntrinsicHeight()>0){
+            float scale=driveMarkSize*1.22f/Math.max(mark.getIntrinsicWidth(),mark.getIntrinsicHeight());
+            android.graphics.Matrix matrix=new android.graphics.Matrix();
+            matrix.setScale(scale,scale);
+            matrix.postTranslate((driveMarkSize-mark.getIntrinsicWidth()*scale)/2,
+                (driveMarkSize-mark.getIntrinsicHeight()*scale)/2);
+            icon.setImageMatrix(matrix);
+        }
+        LinearLayout.LayoutParams iconSize = new LinearLayout.LayoutParams(driveMarkSize,driveMarkSize);
+        iconSize.leftMargin = dp(4);
         banner.addView(icon, iconSize);
         TextView title = new TextView(this);
         title.setText("IGNISPYRO Drive"); title.setTextColor(Color.WHITE);
-        title.setTextSize(17); title.setPadding(dp(8),0,0,0);
+        title.setTextSize(17); title.setSingleLine(true); title.setEllipsize(android.text.TextUtils.TruncateAt.END); title.setPadding(dp(8),0,0,0);
         banner.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         ImageButton favoriteShortcut=new ImageButton(this);
         favoriteShortcut.setImageResource(android.R.drawable.btn_star_big_on);
