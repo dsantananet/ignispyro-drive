@@ -85,7 +85,9 @@ void fetch('/api/auth/google/config',{cache:'no-store',credentials:'same-origin'
   panel.scrollIntoView({block:'start'});
   panel.querySelector('h2')?.focus({preventScroll:true});
  });
- googleFavorites=mountGoogleFavoritesPanel(panel,{readLocal:()=>favourites.exportSync(),replaceLocal:v=>favourites.replaceSync(v),canUse,shortcut:account,onAuth:auth=>{
+ googleFavorites=mountGoogleFavoritesPanel(panel,{readLocal:()=>favourites.exportSync(),replaceLocal:v=>favourites.replaceSync(v),canUse,shortcut:account,onCloud:list=>favourites.setAccountMarkers(list),showOnMap:point=>{
+  picker.open=false;expanded();map?.community?.focus(point);
+ },onAuth:auth=>{
   label.textContent=auth?'Conta':'Entrar';
   account.setAttribute('aria-label',auth?'Conta (sessão iniciada)':'Entrar');
   account.dataset.authenticated=String(auth);

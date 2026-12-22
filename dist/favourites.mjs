@@ -16,13 +16,14 @@ const coords=p=>p[1].toFixed(5)+','+p[0].toFixed(5);
 export function createFavouriteMarker(item,useDestination){
  const slug=item.id==='home'?'home':item.id==='work'?'work':'star';
  const marker=document.createElement('button');marker.type='button';marker.className='favourite-marker';
- marker.setAttribute('aria-label','Favorito: '+item.name);
+ marker.setAttribute('aria-label',(item.cloud?'Favorito da conta: ':'Favorito: ')+item.name);
+ if(item.cloud)marker.classList.add('favourite-cloud-marker');
  const ns='http://www.w3.org/2000/svg',icon=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
  icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
  path.setAttribute('d',glyph[slug]);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');
  path.setAttribute('stroke-width','2');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');icon.append(path);marker.append(icon);
  const popup=document.createElement('div'),title=document.createElement('strong'),source=document.createElement('p'),navigate=document.createElement('button');
- title.textContent=item.name;source.textContent='Favorito local neste navegador';
+ title.textContent=item.name;source.textContent=item.cloud?'Favorito da conta · não guardado neste navegador':'Favorito local neste navegador';
  navigate.type='button';navigate.className='secondary';navigate.textContent='Usar como destino';
  navigate.addEventListener('click',()=>useDestination(item.point));
  popup.append(title,source,navigate);
@@ -32,7 +33,7 @@ export function createFavouritesUI({getMap,useDestination,dom=document}){
  const at=id=>dom.getElementById(id);
  const form=at('favourites-form'),slot=at('favourite-slot'),name=at('favourite-name'),point=at('favourite-point');
  const center=at('favourite-center'),remove=at('favourite-remove'),status=at('favourite-status'),list=at('favourite-list');
- let data={},incomingPoint=null;
+ let data={},incomingPoint=null,accountMarkers=[];
  function read(){
   try{return sanitiseFavourites(JSON.parse(globalThis.localStorage.getItem(favouriteKey)||'{}'));}
   catch{return {};}
@@ -52,7 +53,11 @@ export function createFavouritesUI({getMap,useDestination,dom=document}){
    button.textContent=item.name+' · Usar como destino';button.addEventListener('click',()=>useDestination(item.point));
    li.append(button);return li;
   }));
-  getMap()?.setFavourites?.(saved,useDestination);editor();
+  renderMarkers(saved);editor();
+ }
+ function renderMarkers(saved=Object.entries(data).map(([id,item])=>({id,...item}))){
+  const independent=accountMarkers.filter(c=>!saved.some(l=>l.id===c.id&&l.name===c.name&&l.point[0]===c.point[0]&&l.point[1]===c.point[1]));
+  getMap()?.setFavourites?.([...saved,...independent],useDestination);
  }
  slot.addEventListener('change',()=>{editor();if(incomingPoint)point.value=coords(incomingPoint);});
  point.addEventListener('input',()=>{incomingPoint=null;});
@@ -74,9 +79,15 @@ export function createFavouritesUI({getMap,useDestination,dom=document}){
  });
  globalThis.addEventListener?.('storage',e=>{if(e.key===favouriteKey){data=read();render();}});
  data=read();render();
- return {attachMap:render,atSlot:id=>Object.hasOwn(slots,id)?data[id]:null,
+ return {attachMap:render,setAccountMarkers(values){
+   const keys=Object.keys(slots),unique=new Set();
+   accountMarkers=Array.isArray(values)?values.slice(0,5).flatMap(v=>{
+    if(!v||!Number.isInteger(v.slot)||!keys[v.slot]||unique.has(v.slot)||!isPoint([v.lon,v.lat])||!compact(v.name))return [];
+    unique.add(v.slot);return [{id:keys[v.slot],name:compact(v.name),point:[v.lon,v.lat],cloud:true}];
+   }):[];renderMarkers();
+  },atSlot:id=>Object.hasOwn(slots,id)?data[id]:null,
   saveAt(id,custom,p){return Object.hasOwn(slots,id)&&isPoint(p)&&store(sanitiseFavourites({...data,[id]:{name:custom,point:p}}));},
-  exportSync(){return Object.keys(slots).flatMap((key,slot)=>data[key]?[{slot,name:data[key].name,lon:data[key].point[0],lat:data[key].point[1]}]:[]);},
+  exportSync(){const fresh=read();return Object.keys(slots).flatMap((key,slot)=>fresh[key]?[{slot,name:fresh[key].name,lon:fresh[key].point[0],lat:fresh[key].point[1]}]:[]);},
   replaceSync(values){
    if(!Array.isArray(values)||values.length>5)return false;
    const next={},names=Object.keys(slots);

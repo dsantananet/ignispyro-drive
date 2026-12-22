@@ -42,14 +42,29 @@ export function createGoogleFavoritesWeb({fetcher=fetch,readLocal,replaceLocal,d
   return {status:200};
  }
  async function restore(){
-  const x=await getJSON(path+'/status');csrf=x.status===200?x.body.csrfToken:null;
-  if(!csrf){flow++;baseline=null;review=null;}return Boolean(csrf);
+  const x=await getJSON(path+'/status'),next=x.status===200?x.body.csrfToken:null;
+  if(next!==csrf||!next){flow++;baseline=null;review=null;}csrf=next;return Boolean(csrf);
+ }
+ async function readCloud(){
+  if(!csrf)return {status:401};const serial=flow,expected=csrf;
+  const x=await getJSON(favPath);
+  if(serial!==flow)return {status:409};
+  if(x.status===401){forget();return {status:401};}
+  if(x.status!==200)return {status:x.status};
+  const session=await getJSON(path+'/status');
+  if(serial!==flow)return {status:409};
+  if(session.status===401||session.status===200&&session.body.csrfToken!==expected){forget();return {status:401};}
+  if(session.status!==200)return {status:session.status};
+  return {status:200,body:x.body};
+ }
+ async function cloudMarkers(){
+  const x=await readCloud();return {status:x.status,slots:x.status===200?x.body.slots:[]};
  }
  async function preview(){
-  if(!csrf)return {status:401};const serial=flow;
-  const x=await getJSON(favPath);
-  if(serial!==flow)return {status:401};
-  if(x.status!==200){if(x.status===401)forget();return {status:x.status};}
+  if(!csrf)return {status:401};const serial=flow;review=null;
+  const x=await readCloud();
+  if(serial!==flow&&x.status!==401)return {status:409};
+  if(x.status!==200)return {status:x.status};
   const local=structuredClone(readLocal());
   review={rev:x.body.revision,local,cloud:x.body.slots,plan:planFavoritesMerge({local,cloud:x.body.slots,baseline})};
   return {status:200,...structuredClone(review)};
@@ -62,7 +77,7 @@ export function createGoogleFavoritesWeb({fetcher=fetch,readLocal,replaceLocal,d
   if(serial!==flow)return {status:401};
   if(x.status===200){baseline=JSON.stringify(x.body.slots)===JSON.stringify(review.local)?structuredClone(x.body.slots):null;review=null;}
   else if(x.status===409)review=null;
-  return {status:x.status,requiresPreview:x.status===409};
+  return {status:x.status,requiresPreview:x.status===409,...(x.status===200?{slots:x.body.slots}:{})};
  }
  function copyMergedToDevice(choices,confirmed){
   if(!csrf||!review||confirmed!==true)return false;
@@ -71,6 +86,25 @@ export function createGoogleFavoritesWeb({fetcher=fetch,readLocal,replaceLocal,d
   if(replaceLocal(structuredClone(merged))===false)return false;
   baseline=JSON.stringify(merged)===JSON.stringify(review.cloud)?structuredClone(review.cloud):null;
   review=null;return true;
+ }
+ async function copyFavoriteToDevice(slot,{confirmed=false,replaceConfirmed=false}={}){
+  if(!csrf||!review||confirmed!==true||!Number.isInteger(slot)||slot<0||slot>4)return {status:400};
+  const serial=flow,shown=review,expectedCsrf=csrf;
+  const source=shown.cloud.find(v=>v.slot===slot),shownLocal=shown.local.find(v=>v.slot===slot);
+  const same=(a,b)=>a===b||Boolean(a&&b&&a.slot===b.slot&&a.name===b.name&&a.lat===b.lat&&a.lon===b.lon);
+  if(!source)return {status:400};
+  if(shownLocal&&!same(shownLocal,source)&&replaceConfirmed!==true)return {status:409,requiresReplace:true};
+  // One read confirms the browser cookie still refers to the same Drive
+  // session (e.g. another tab may have signed out or switched accounts).
+  const x=await getJSON(path+'/status');
+  if(serial!==flow||review!==shown)return {status:409,requiresPreview:true};
+  if(x.status===401||x.status===200&&x.body.csrfToken!==expectedCsrf){forget();return {status:401};}
+  if(x.status!==200)return {status:x.status};
+  const current=readLocal(),currentSlot=current.find(v=>v.slot===slot);
+  if(!same(currentSlot,shownLocal)){review=null;return {status:409,requiresPreview:true};}
+  const next=current.filter(v=>v.slot!==slot).concat(structuredClone(source)).sort((a,b)=>a.slot-b.slot);
+  if(!same(currentSlot,source)&&replaceLocal(next)===false)return {status:503};
+  review=null;return {status:200};
  }
  async function deleteCloud(confirmed){
   if(!csrf||!review||confirmed!==true)return {status:400};
@@ -88,5 +122,5 @@ export function createGoogleFavoritesWeb({fetcher=fetch,readLocal,replaceLocal,d
    return {status:x.status};
   }catch{return {status:503};}
  }
- return {beginLogin,restore,preview,saveToCloud,copyMergedToDevice,deleteCloud,logout};
+ return {beginLogin,restore,preview,cloudMarkers,saveToCloud,copyMergedToDevice,copyFavoriteToDevice,deleteCloud,logout};
 }

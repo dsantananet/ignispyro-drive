@@ -9,3 +9,7 @@ Antes da ativação:
 4. Subir candidato com a feature desligada e confirmar rotas/TomTom, comunidade, pesquisa OSM e feedback estáveis; só depois realizar ativação coordenada. Verificar GET público config, resposta anónima 401 nos favoritos quando ativo e administração Google de feedback 404. Usar testes reais autorizados antes de comunicar disponibilidade.
 5. O manifesto Android só sai depois da confirmação pública do APK assinado e checksum integral. Atualizar o manifesto e ligação do rodapé no mesmo commit quando adequado. Não apontar para builds QA nem incluir binários ou chaves.
 6. Rollback funcional: desligar `GOOGLE_FAVORITES_ENABLED` e manter os bindings/SQLite intactos. Não reverter o histórico de migração nem apagar dados/sessões do QA automaticamente. O caminho antigo de favoritos locais permanece disponível.
+
+### Validação do mapa e cópia local
+
+Em QA, confirmar que os favoritos da conta aparecem sem importação local; a cópia é voluntária e não escreve na nuvem. Slots ocupados exigem confirmação adicional. Ao terminar sessão, os marcadores da conta desaparecem; só as cópias explícitas permanecem.
