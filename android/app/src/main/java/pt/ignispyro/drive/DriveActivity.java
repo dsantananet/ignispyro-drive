@@ -1543,10 +1543,10 @@ public final class DriveActivity extends Activity {
         if(!canChooseMapPoint()){voiceToast("Pausa a navegação antes de pesquisar.");return;}
         boolean en=incidentEnglish();
         final EditText query=new EditText(this);
-        query.setSingleLine(true);query.setHint(en?"Address or 39.7000, -7.1000":"Morada ou 39.7000, -7.1000");
+        query.setSingleLine(true);query.setHint(en?"Public street, place or coordinates":"Rua, local público ou coordenadas");
         query.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(120)});
         AlertDialog form=new AlertDialog.Builder(this).setTitle(en?"Find a place":"Pesquisar no mapa")
-            .setMessage(en?"Coordinates and place names are checked on your phone. Address lookup sends only the typed text.":"Coordenadas e localidades são pesquisadas no telemóvel. A pesquisa de moradas envia só o texto que escreves.")
+            .setMessage(en?"Coordinates and place names stay on this phone. Online searches are for public streets and places only, without house numbers.":"Coordenadas e localidades ficam no telemóvel. Pesquisa online só para ruas e locais públicos, sem números de porta.")
             .setView(query).setNegativeButton(en?"Cancel":"Cancelar",null)
             .setNeutralButton(en?"Map centre":"Centro do mapa",(d,w)->{
                 if(!canChooseMapPoint())return;
@@ -1676,8 +1676,28 @@ public final class DriveActivity extends Activity {
     }
     private void searchAddressResults(String query,boolean en){
         ArrayList<LocalitySearch.Hit> offline=readLocalities(query);
-        if(offline.isEmpty()){requestAddress(query,en);return;}
+        if(offline.isEmpty()){confirmPublicSearch(query,en);return;}
         showAddressChoices(offline,en,en?"Places · GeoNames (offline)":"Localidades · GeoNames (offline)",query);
+    }
+    private static final String OSM_POLICY="https://operations.osmfoundation.org/policies/nominatim/";
+    private static final String OSM_COPYRIGHT="https://www.openstreetmap.org/copyright";
+    private void openOsmInfo(String url){
+        try{
+            startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(url)));
+        }catch(android.content.ActivityNotFoundException ignored){}
+    }
+    private void confirmPublicSearch(String query,boolean en){
+        if(!canChooseMapPoint())return;
+        if(!AddressService.publicQuery(query)){
+            voiceToast(en?"Use a public street or place name, without numbers or personal data.":"Usa só uma rua ou local público, sem números nem dados pessoais.");
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle(en?"Search public places online?":"Pesquisar um local público online?")
+            .setMessage(en?"Only what you typed goes to OpenStreetMap Nominatim through IGNISPYRO. Do not send private addresses, house numbers or personal data. GPS and favourites are not sent. Use for occasional searches only.":"Só o texto escrito é enviado à Nominatim do OpenStreetMap através do IGNISPYRO. Não envies moradas privadas, números de porta nem dados pessoais. O GPS e os favoritos não são enviados. Usa apenas para pesquisas pontuais.")
+            .setNeutralButton(en?"Usage policy":"Política de utilização",(d,w)->openOsmInfo(OSM_POLICY))
+            .setNegativeButton(en?"Cancel":"Cancelar",null)
+            .setPositiveButton(en?"Search public place":"Pesquisar local público",(d,w)->requestAddress(query,en))
+            .show();
     }
     private void requestAddress(String query,boolean en){
         if(!canChooseMapPoint())return;
@@ -1686,7 +1706,7 @@ public final class DriveActivity extends Activity {
         }
         final int request=++addressGeneration;
         final AlertDialog progress=new AlertDialog.Builder(this).setTitle(en?"Looking up the address":"A procurar morada")
-            .setMessage(en?"Searching with TomTom via IGNISPYRO.":"Pesquisa TomTom através do IGNISPYRO.")
+            .setMessage(en?"Searching with OpenStreetMap Nominatim via IGNISPYRO.":"Pesquisa OpenStreetMap Nominatim através do IGNISPYRO.")
             .setNegativeButton(en?"Cancel":"Cancelar",(d,w)->++addressGeneration).create();
         progress.setOnCancelListener(d->++addressGeneration);
         progress.show();
@@ -1697,7 +1717,7 @@ public final class DriveActivity extends Activity {
                     progress.dismiss();
                     if(request!=addressGeneration||isDestroyed()||!canChooseMapPoint())return;
                     if(hits.isEmpty())voiceToast(en?"No matching address. Try including the town or postcode.":"Morada não encontrada. Experimenta incluir a localidade ou o código postal.");
-                    else showAddressChoices(hits,en,en?"Addresses · TomTom":"Moradas · TomTom",null);
+                    else showOsmChoices(hits,en);
                 });
             }catch(Exception e){
                 runOnUiThread(()->{
@@ -1705,6 +1725,7 @@ public final class DriveActivity extends Activity {
                     if(request!=addressGeneration||isDestroyed()||!canChooseMapPoint())return;
                     int status=e instanceof AddressService.Error?((AddressService.Error)e).status:0;
                     if(status==429)voiceToast(en?"Search limit reached. Try later or use coordinates.":"Limite de pesquisa atingido. Tenta mais tarde ou usa coordenadas.");
+                    else if(status==400)voiceToast(en?"Search rejected. Use a public place or street, with no personal details.":"Pesquisa não aceite. Usa só ruas ou locais públicos, sem dados pessoais.");
                     else voiceToast(en?"Address lookup unavailable. Try coordinates or the map.":"Pesquisa de moradas indisponível. Tenta coordenadas ou o mapa.");
                 });
             }
@@ -1725,8 +1746,18 @@ public final class DriveActivity extends Activity {
         AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(caption)
             .setItems(labels,(d,i)->{LocalitySearch.Hit hit=hits.get(i);selectMapPoint(hit.point,hit.label,true);})
             .setNegativeButton(en?"Cancel":"Cancelar",null);
-        if(optionalOnlineQuery!=null)dialog.setNeutralButton(en?"Online addresses":"Moradas online",(d,i)->requestAddress(optionalOnlineQuery,en));
+        if(optionalOnlineQuery!=null)dialog.setNeutralButton(en?"Public places online":"Locais públicos online",(d,i)->confirmPublicSearch(optionalOnlineQuery,en));
         dialog.show();
+    }
+    private void showOsmChoices(ArrayList<LocalitySearch.Hit> hits,boolean en){
+        if(!canChooseMapPoint())return;
+        String[] labels=new String[hits.size()];
+        for(int i=0;i<labels.length;i++)labels[i]=hits.get(i).label;
+        new AlertDialog.Builder(this)
+            .setTitle((en?"Public places":"Locais públicos")+"\n© OpenStreetMap contributors · ODbL")
+            .setItems(labels,(d,i)->{LocalitySearch.Hit hit=hits.get(i);selectMapPoint(hit.point,hit.label,true);})
+            .setNeutralButton(en?"OSM licence":"Licença OSM",(d,w)->openOsmInfo(OSM_COPYRIGHT))
+            .setNegativeButton(en?"Close":"Fechar",null).show();
     }
     private String pointText(String name,LatLng point) {
         return String.format(java.util.Locale.US,"%s %.4f, %.4f",name,point.getLatitude(),point.getLongitude());

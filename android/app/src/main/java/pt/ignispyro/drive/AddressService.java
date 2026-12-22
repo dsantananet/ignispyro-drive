@@ -23,7 +23,7 @@ final class AddressService {
     static ArrayList<LocalitySearch.Hit> fetch(String base,String query,boolean english)throws Exception{
         if(!RouteService.isValidBase(base))throw new Error(503);
         String clean=IncidentCatalog.cleanText(query,120);
-        if(clean.length()<3||SearchPoint.looksLikeCoordinates(clean))throw new Error(400);
+        if(!publicQuery(clean))throw new Error(400);
         String origin=base.replaceAll("/+$","");
         HttpURLConnection conn=(HttpURLConnection)new URL(origin+"/api/geocode").openConnection();
         conn.setConnectTimeout(6000);conn.setReadTimeout(6000);conn.setInstanceFollowRedirects(false);
@@ -31,7 +31,7 @@ final class AddressService {
         conn.setRequestProperty("Accept","application/json");
         conn.setRequestProperty("Content-Type","application/json; charset=utf-8");
         conn.setRequestProperty("Origin",origin);
-        byte[] body=new JSONObject().put("query",clean).put("language",english?"en-GB":"pt-PT")
+        byte[] body=new JSONObject().put("query",clean).put("language",english?"en-GB":"pt-PT").put("publicSearch",true)
             .toString().getBytes(StandardCharsets.UTF_8);
         conn.setFixedLengthStreamingMode(body.length);
         try{
@@ -48,7 +48,18 @@ final class AddressService {
             }
         }finally{conn.disconnect();}
     }
+    static boolean publicQuery(String query){
+        if(query==null||query.length()<3||query.length()>120||SearchPoint.looksLikeCoordinates(query))return false;
+        String lower=query.toLowerCase(java.util.Locale.ROOT);
+        if(lower.contains("@")||lower.contains("://")||lower.contains("www."))return false;
+        for(int i=0;i<query.length();){
+            int c=query.codePointAt(i);i+=Character.charCount(c);
+            if(Character.isDigit(c))return false;
+        }
+        return true;
+    }
     static ArrayList<LocalitySearch.Hit> parse(JSONObject json)throws Exception{
+        if(!"osm".equals(json.optString("provider")))throw new Error(502);
         JSONArray rows=json.optJSONArray("results");
         if(rows==null)throw new Error(502);
         ArrayList<LocalitySearch.Hit> hits=new ArrayList<>();
