@@ -19,7 +19,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
 /** Credential Manager button flow only, after a deliberate user action and a Drive nonce. */
 final class GoogleCredentialAdapter {
     interface Callback{
-        void obtained(String firstPartyExchangeOnly);
+        void obtained(String firstPartyExchangeOnly,AccountProfile profile);
         void unavailable(boolean cancelled,String code);
     }
     private final Activity activity;
@@ -47,10 +47,11 @@ final class GoogleCredentialAdapter {
                         listener.unavailable(false,GoogleQaDiagnostic.credential("unexpected_type"));return;
                     }
                     final String idToken;
-                    try { idToken=GoogleIdTokenCredential.createFrom(credential.getData()).getIdToken(); }
+                    final GoogleIdTokenCredential account;
+                    try { account=GoogleIdTokenCredential.createFrom(credential.getData()); idToken=account.getIdToken(); }
                     catch(Exception unused){listener.unavailable(false,GoogleQaDiagnostic.credential("parse"));return;}
                     if(!GoogleAccountPolicy.idTokenShape(idToken)){listener.unavailable(false,GoogleQaDiagnostic.credential("shape"));return;}
-                    listener.obtained(idToken);
+                    listener.obtained(idToken,new AccountProfile(account.getDisplayName(),account.getId()));
                 }
                 @Override public void onError(GetCredentialException error){
                     if(!signal.isCanceled())listener.unavailable(error instanceof GetCredentialCancellationException,GoogleQaDiagnostic.credential(error.getClass().getSimpleName()));

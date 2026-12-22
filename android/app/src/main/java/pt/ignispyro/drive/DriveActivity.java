@@ -125,6 +125,7 @@ public final class DriveActivity extends Activity {
     private Dialog favoriteDialog;
     private FavoriteAccountFeature accountFavorites;
     private ImageButton accountHeader;
+    private AccountProfile accountProfile;
     private final AccountMapState accountMap=new AccountMapState();
     private final Runnable expireAccountMap=this::hideAccountMap;
     private static final String ACCOUNT_FAVORITES="ignispyro-account-favorites";
@@ -337,7 +338,7 @@ public final class DriveActivity extends Activity {
                     saveFavorite(slot);
                     return true;
                 }
-                @Override public void accountSession(long epoch,long expiry){showAccountSession(epoch,expiry);}
+                @Override public void accountSession(long epoch,long expiry,AccountProfile profile){accountProfile=profile;showAccountSession(epoch,expiry);}
                 @Override public void accountPins(long epoch,FavoriteBook book){
                     if(accountMap.put(epoch,book,nowAccount())&&map!=null)map.getStyle(DriveActivity.this::drawAccountMarkers);
                 }
@@ -1575,14 +1576,27 @@ public final class DriveActivity extends Activity {
     }
     private void hideAccountMap(){
         gpsUi.removeCallbacks(expireAccountMap);
-        accountMap.clear();updateAccountHeader();
+        accountMap.clear();accountProfile=null;updateAccountHeader();
         if(map!=null&&!isDestroyed())map.getStyle(this::drawAccountMarkers);
     }
     private void updateAccountHeader(){
         if(accountHeader==null)return;
         boolean active=accountMap.active(nowAccount());
         accountHeader.setImageResource(active?R.drawable.drive_account_active:R.drawable.drive_account);
-        accountHeader.setContentDescription(active?(incidentEnglish()?"Google Account, signed in":"Conta Google, sessão iniciada"):
+        AccountProfile profile=active?accountProfile:null;
+        if(profile!=null&&!profile.initials().isEmpty()){
+            int size=dp(28);
+            android.graphics.Bitmap avatar=android.graphics.Bitmap.createBitmap(size,size,android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas canvas=new android.graphics.Canvas(avatar);
+            android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            paint.setColor(0xff90e6bf);canvas.drawCircle(size/2f,size/2f,size/2f,paint);
+            paint.setColor(NAVY);paint.setTextSize(dp(11));paint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+            canvas.drawText(profile.initials(),size/2f,size/2f-(paint.ascent()+paint.descent())/2f,paint);
+            accountHeader.setImageBitmap(avatar);
+        }
+        String identity=profile!=null&&!profile.name.isEmpty()?": "+profile.name:"";
+        accountHeader.setContentDescription(active?(incidentEnglish()?"Google Account, signed in":"Conta Google, sessão iniciada")+identity:
             (incidentEnglish()?"Google Account, sign-in options":"Conta Google, opções de início de sessão"));
     }
     private void drawAccountMarkers(Style style){
@@ -1593,7 +1607,7 @@ public final class DriveActivity extends Activity {
         FavoriteMarkers.images(style);
         style.addSource(new GeoJsonSource(ACCOUNT_FAVORITES,data));
         SymbolLayer symbols=new SymbolLayer(ACCOUNT_FAVORITES,ACCOUNT_FAVORITES)
-            .withProperties(iconImage(Expression.get("icon")),iconAnchor(org.maplibre.android.style.layers.Property.ICON_ANCHOR_BOTTOM),
+            .withProperties(iconImage(Expression.get("icon")),org.maplibre.android.style.layers.PropertyFactory.iconSize(1f),iconAnchor(org.maplibre.android.style.layers.Property.ICON_ANCHOR_BOTTOM),
                 iconOffset(new Float[]{13f,-3f}),iconAllowOverlap(true),iconIgnorePlacement(true));
         style.addLayer(symbols);
     }
@@ -1602,7 +1616,7 @@ public final class DriveActivity extends Activity {
         PointF p=map.getProjection().toScreenLocation(selected);
         final long visibleEpoch=accountMap.generation();
         FavoriteBook pins=accountMap.book(nowAccount());
-        for(Feature f:map.queryRenderedFeatures(new RectF(p.x-dp(12),p.y-dp(12),p.x+dp(12),p.y+dp(12)),ACCOUNT_FAVORITES)){
+        for(Feature f:map.queryRenderedFeatures(favoriteMarkerHit(p),ACCOUNT_FAVORITES)){
             Number slot=incidentNumber(f,"slot");
             FavoriteBook.Place place=slot!=null?pins.get(slot.intValue()):null;
             if(place==null)continue;
@@ -1624,14 +1638,18 @@ public final class DriveActivity extends Activity {
         FavoriteMarkers.images(style);
         style.addSource(new GeoJsonSource(FAVORITE_MARKERS,data));
         SymbolLayer symbols=new SymbolLayer(FAVORITE_MARKERS,FAVORITE_MARKERS)
-            .withProperties(iconImage(Expression.get("icon")),iconAnchor(org.maplibre.android.style.layers.Property.ICON_ANCHOR_BOTTOM),iconAllowOverlap(true),iconIgnorePlacement(true));
+            .withProperties(iconImage(Expression.get("icon")),org.maplibre.android.style.layers.PropertyFactory.iconSize(1f),iconAnchor(org.maplibre.android.style.layers.Property.ICON_ANCHOR_BOTTOM),iconAllowOverlap(true),iconIgnorePlacement(true));
         if(style.getLayer("ignispyro-gps")!=null)style.addLayerBelow(symbols,"ignispyro-gps");
         else style.addLayer(symbols);
+    }
+    private RectF favoriteMarkerHit(PointF p){
+        int slack=dp(FavoriteMarkers.HIT_SLACK_DP);
+        return new RectF(p.x-slack,p.y-slack,p.x+slack,p.y+slack);
     }
     private boolean showFavoriteMarker(LatLng selected){
         if(map==null)return false;
         PointF p=map.getProjection().toScreenLocation(selected);
-        RectF hit=new RectF(p.x-dp(12),p.y-dp(12),p.x+dp(12),p.y+dp(12));
+        RectF hit=favoriteMarkerHit(p);
         java.util.LinkedHashMap<Integer,FavoriteBook.Place> items=new java.util.LinkedHashMap<>();
         for(Feature f:map.queryRenderedFeatures(hit,FAVORITE_MARKERS)){
             Number slot=incidentNumber(f,"slot");
@@ -1855,14 +1873,17 @@ public final class DriveActivity extends Activity {
         GeoJsonSource source=style.getSourceAs(MAP_SEARCH_PIN);
         if(source!=null){source.setGeoJson(data);return;}
         style.addSource(new GeoJsonSource(MAP_SEARCH_PIN,data));
-        CircleLayer marker=new CircleLayer(MAP_SEARCH_PIN,MAP_SEARCH_PIN)
-            .withProperties(circleColor("#172E46"),circleRadius(8f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(3f));
+        style.addImage(FavoriteMarkers.POI,FavoriteMarkers.make(3));
+        SymbolLayer marker=new SymbolLayer(MAP_SEARCH_PIN,MAP_SEARCH_PIN)
+            .withProperties(iconImage(FavoriteMarkers.POI),org.maplibre.android.style.layers.PropertyFactory.iconSize(1f),
+                iconAnchor(org.maplibre.android.style.layers.Property.ICON_ANCHOR_BOTTOM),
+                iconAllowOverlap(true),iconIgnorePlacement(true));
         style.addLayer(marker);
     }
     private boolean showSearchPin(LatLng selected){
         if(!canChooseMapPoint()||selectedSearchPoint==null)return false;
         PointF p=map.getProjection().toScreenLocation(selected);
-        if(map.queryRenderedFeatures(new RectF(p.x-dp(12),p.y-dp(12),p.x+dp(12),p.y+dp(12)),MAP_SEARCH_PIN).isEmpty())return false;
+        if(map.queryRenderedFeatures(favoriteMarkerHit(p),MAP_SEARCH_PIN).isEmpty())return false;
         showMapPoint(selectedSearchPoint,selectedSearchLabel);return true;
     }
     private void showMapPoint(SearchPoint p,String name){

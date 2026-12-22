@@ -17,6 +17,15 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private final Handler main=new Handler(Looper.getMainLooper());
     private long epoch;
+    private AlertDialog profileDialog;
+    private Runnable profileExpiry;
+    private void closeProfileDialog(){
+        if(profileDialog!=null){profileDialog.dismiss();profileDialog=null;}
+    }
+    private void clearProfileUi(){
+        closeProfileDialog();
+        if(profileExpiry!=null){main.removeCallbacks(profileExpiry);profileExpiry=null;}
+    }
     private volatile long operation;
     private volatile boolean closed;
     private boolean restoreTried,restoring,busy;
@@ -47,7 +56,7 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
         if(!usable()||busy)return;
         boolean authenticated=account.approvedSession(epoch,true)!=null;
         if(!authenticated){
-            epoch=0;reviewed=null;merge=null;host.hideAccountPins();
+            epoch=0;reviewed=null;merge=null;clearProfileUi();host.hideAccountPins();
             new AlertDialog.Builder(activity).setTitle((BuildConfig.DRIVE_GOOGLE_QA?tr("Favoritos de conta · teste","Account favourites · test"):tr("Favoritos da conta Google","Google Account favourites")))
                 .setMessage(tr("Os favoritos deste aparelho permanecem locais. A conta Google é usada só para iniciar sessão. Não acedemos ao Gmail ou Google Drive.",
                     "This device’s favourites stay local. Your Google account is only used to sign in. Gmail and Google Drive are not accessed."))
@@ -58,27 +67,62 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
                 .setNegativeButton(tr("Fechar","Close"),null).show();
             return;
         }
-        new AlertDialog.Builder(activity).setTitle((BuildConfig.DRIVE_GOOGLE_QA?tr("Favoritos da conta Google · teste","Google Account favourites · test"):tr("Favoritos da conta Google","Google Account favourites")))
-            .setItems(new String[]{tr("Consultar favoritos da conta","View account favourites"),(BuildConfig.DRIVE_GOOGLE_QA?tr("Rever e guardar favoritos fictícios","Review and save test favourites"):tr("Importar favoritos deste aparelho","Import device favourites")),
-                tr("Apagar todos os favoritos na conta","Delete all account favourites"),tr("Terminar sessão Google nesta app","Sign out of Google in this app")},
+        AccountProfile currentProfile=account.profile(epoch);
+        String title=tr("Favoritos da conta Google","Google Account favourites");
+        if(currentProfile!=null&&!currentProfile.name.isEmpty())title+=" : "+currentProfile.name;
+        closeProfileDialog();
+        profileDialog=new AlertDialog.Builder(activity).setTitle(BuildConfig.DRIVE_GOOGLE_QA?title+" (QA)":title)
+            .setItems(new String[]{tr("Consultar favoritos da conta","View account favourites"),(BuildConfig.DRIVE_GOOGLE_QA?tr("Rever e guardar favoritos fictícios","Review and save test favourites"):tr("Enviar deste aparelho para a nuvem","Send from this device to the cloud")),
+                tr("Apagar todos os favoritos na conta","Delete all account favourites"),tr("Terminar sessão Google nesta app","Sign out of Google in this app"),
+                tr("Dados da conta","Account details"),tr("Importar da nuvem para este aparelho","Import from the cloud to this device")},
                 (d,i)->{
                     if(!usable()||busy)return;
                     if(i==0)readCloud(false,false);
                     else if(i==1)confirmTransfer();
                     else if(i==2)readCloud(false,true);
-                    else logout();
+                    else if(i==3)logout();
+                    else if(i==4)showProfileDetails();
+                    else confirmCloudCopyEntry();
                 }).setNegativeButton(tr("Fechar","Close"),null).show();
+    }
+    private void confirmCloudCopyEntry(){
+        if(BuildConfig.DRIVE_GOOGLE_QA){
+            note("A variante de testes só permite consultar os favoritos fictícios.","The test variant only allows viewing synthetic favourites.");
+            return;
+        }
+        final long stamp=epoch;
+        if(!currentCloud(stamp))return;
+        new AlertDialog.Builder(activity).setTitle(tr("Importar da nuvem para este aparelho","Import from the cloud to this device"))
+            .setMessage(tr("Abre a lista, escolhe um favorito e toca em Guardar neste dispositivo. Só se guardam cópias que confirmares, em lugares livres. A nuvem não muda.",
+                "Open the list, choose a favourite and tap Save on this device. Only confirmed items are copied into free slots. The cloud is unchanged."))
+            .setPositiveButton(tr("Escolher favoritos","Choose favourites"),(d,w)->{if(currentCloud(stamp))readCloud(false,false);})
+            .setNegativeButton(tr("Cancelar","Cancel"),null).show();
+    }
+    private void showProfileDetails(){
+        if(!currentCloud(epoch))return;
+        AccountProfile profile=account.profile(epoch);
+        String name=profile!=null&&!profile.name.isEmpty()?profile.name:tr("Sessão Google ativa","Signed in with Google");
+        String email=profile!=null?profile.email:"";
+        closeProfileDialog();
+        profileDialog=new AlertDialog.Builder(activity).setTitle(tr("Dados da conta","Account details"))
+            .setMessage(email.isEmpty()?name:name+"\n"+email)
+            .setNegativeButton(tr("Fechar","Close"),null).show();
     }
     @Override public void signedIn(long sessionEpoch){
         if(closed)return;
         epoch=sessionEpoch;restoring=false;busy=false;reviewed=null;merge=null;
         GoogleSessionService.Session session=account.approvedSession(epoch,true);
-        if(session!=null)host.accountSession(epoch,session.expiry);
+        clearProfileUi();
+        if(session!=null){
+            host.accountSession(epoch,session.expiry,account.profile(epoch));
+            profileExpiry=()->{account.expireProfile(sessionEpoch);closeProfileDialog();};
+            main.postDelayed(profileExpiry,Math.max(1L,(session.expiry-System.currentTimeMillis()/1000)*1000L+250L));
+        }
         if(usable())options();
     }
     @Override public void localOnly(boolean cancelled){
         if(closed)return;
-        boolean fromRestore=restoring;restoring=false;busy=false;epoch=0;reviewed=null;merge=null;host.hideAccountPins();
+        boolean fromRestore=restoring;restoring=false;busy=false;epoch=0;reviewed=null;merge=null;clearProfileUi();host.hideAccountPins();
         if(!usable())return;
         if(cancelled){note("Início de sessão cancelado; os favoritos continuam locais.","Sign-in cancelled; favourites stay local.");return;}
         if(!fromRestore){note("Não foi possível iniciar sessão. A sincronização pode ainda estar desligada; os favoritos continuam locais.",
@@ -87,7 +131,7 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
     }
     @Override public void failed(boolean cancelled,String code){
         if(closed)return;
-        restoring=false;busy=false;epoch=0;reviewed=null;merge=null;host.hideAccountPins();
+        restoring=false;busy=false;epoch=0;reviewed=null;merge=null;clearProfileUi();host.hideAccountPins();
         if(!usable())return;
         if(cancelled){note("Início de sessão cancelado; os favoritos continuam locais.","Sign-in cancelled; favourites stay local.");return;}
         if(!BuildConfig.DRIVE_GOOGLE_QA){note("Não foi possível iniciar sessão. Os favoritos locais mantêm-se.","Could not sign in. Local favourites are unchanged.");return;}
@@ -103,7 +147,7 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
     }
     private void logout(){
         if(!usable()||busy)return;
-        ++operation;busy=true;epoch=0;reviewed=null;merge=null;host.hideAccountPins();account.signOut(this);
+        ++operation;busy=true;epoch=0;reviewed=null;merge=null;clearProfileUi();host.hideAccountPins();account.signOut(this);
     }
     private FavoriteBook localForReview(){
         return BuildConfig.DRIVE_GOOGLE_QA?FavoriteQaFixtures.book(scenario):host.copyLocalForExplicitImport();
@@ -164,7 +208,7 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
             merge=null;reviewed=null;
             note("A conta mudou noutro dispositivo. Consulta e revê de novo; não substituímos nada.","The account changed elsewhere. Review it again; nothing was overwritten.");
         }else if(code==401||code==403){
-            epoch=0;reviewed=null;merge=null;host.hideAccountPins();
+            epoch=0;reviewed=null;merge=null;clearProfileUi();host.hideAccountPins();
             note("A sessão já não permite sincronizar. Entra novamente.","This session can no longer sync. Sign in again.");
         }else if(code==404){
             note("A sincronização ainda não está ativa. Os favoritos locais mantêm-se.","Sync is not active yet. Device favourites were kept.");
@@ -178,7 +222,7 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
     private void showCloud(FavoriteSyncService.Snapshot snapshot){
         final long shownEpoch=epoch;
         var places=snapshot.book().places();
-        AlertDialog.Builder dialog=new AlertDialog.Builder(activity).setTitle(tr("Favoritos da conta","Account favourites"));
+        AlertDialog.Builder dialog=new AlertDialog.Builder(activity).setTitle(tr("Favoritos da conta","Account favourites")+" ("+places.size()+")");
         if(places.isEmpty())dialog.setMessage(tr("Esta conta não tem favoritos guardados.","This account has no saved favourites."));
         else{
             String[] names=new String[places.size()];
@@ -296,6 +340,6 @@ final class FavoriteAccountFeature implements AutoCloseable,GoogleAccountControl
             }).setNegativeButton(tr("Cancelar","Cancel"),null).show();
     }
     @Override public void close(){
-        closed=true;++operation;epoch=0;account.close();io.shutdownNow();reviewed=null;merge=null;
+        closed=true;++operation;epoch=0;clearProfileUi();account.close();io.shutdownNow();reviewed=null;merge=null;
     }
 }

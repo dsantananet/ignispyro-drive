@@ -23,6 +23,7 @@ final class GoogleAccountController implements AutoCloseable {
     private final GoogleAccountPolicy.Epoch epoch=new GoogleAccountPolicy.Epoch();
     private volatile long active;
     private GoogleSessionService.Session session;
+    private AccountProfile profile;
     private CancellationSignal picker;
     private volatile boolean closed;
     GoogleAccountController(Activity activity){
@@ -32,7 +33,7 @@ final class GoogleAccountController implements AutoCloseable {
     private String origin(){return BuildConfig.DRIVE_GOOGLE_AUTH_ORIGIN;}
     private long now(){return System.currentTimeMillis()/1000;}
     private long invalidate(){
-        epoch.newSession();active=epoch.current();session=null;
+        epoch.newSession();active=epoch.current();session=null;profile=null;
         if(picker!=null){picker.cancel();picker=null;}
         return active;
     }
@@ -71,7 +72,7 @@ final class GoogleAccountController implements AutoCloseable {
                 @Override public void unavailable(boolean cancelled,String code){
                     reportFailure(stamp,ui,cancelled,code);
                 }
-                @Override public void obtained(String idToken){
+                @Override public void obtained(String idToken,AccountProfile chosenProfile){
                     if(!current(stamp))return;
                     io.execute(()->{
                         GoogleSessionService.Session authenticated;
@@ -86,7 +87,7 @@ final class GoogleAccountController implements AutoCloseable {
                             reportFailure(stamp,ui,false,GoogleQaDiagnostic.vault(failure));
                             revokeDiscarded(authenticated);return;
                         }
-                        main.post(()->{if(current(stamp)){session=authenticated;ui.signedIn(stamp);}});
+                        main.post(()->{if(current(stamp)){session=authenticated;profile=chosenProfile;ui.signedIn(stamp);}});
                     });
                 }
             });
@@ -117,6 +118,13 @@ final class GoogleAccountController implements AutoCloseable {
     GoogleSessionService.Session approvedSession(long stamp,boolean consent){
         if(!consent||!current(stamp)||session==null||!session.usable(now()))return null;
         return session;
+    }
+    AccountProfile profile(long stamp){
+        if(approvedSession(stamp,true)==null)return null;
+        return profile;
+    }
+    void expireProfile(long stamp){
+        if(current(stamp))profile=null;
     }
     void signOut(Ui ui){
         if(closed)return;
